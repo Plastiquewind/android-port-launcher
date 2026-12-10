@@ -72,10 +72,15 @@ python tools/icons.py check GAME/android/app/res
 
 ## Using it in a game repository
 
+Add it as a git submodule at `ext/android-port-launcher`:
+
 ```powershell
-git subtree add --prefix ext/android-port-launcher https://github.com/Plastiquewind/android-port-launcher.git main --squash
-git subtree pull --prefix ext/android-port-launcher https://github.com/Plastiquewind/android-port-launcher.git main --squash
+git submodule add https://github.com/Plastiquewind/android-port-launcher.git ext/android-port-launcher
+git submodule update --remote ext/android-port-launcher   # later: move the pin to the latest main, then commit it
 ```
+
+Fixes made from a game are committed inside `ext/android-port-launcher` (switch it to `main` first; a submodule starts on a
+detached HEAD) and pushed here before the game commits the new pin.
 
 Then follow [docs/INTEGRATION.md](docs/INTEGRATION.md). The
 [Batman: Arkham City Android port](https://github.com/Plastiquewind/BatmanArkhamCityRecomp) is a complete example:

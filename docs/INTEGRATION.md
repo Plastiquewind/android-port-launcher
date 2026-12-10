@@ -8,10 +8,10 @@ conversion) goes into two optional interfaces the game implements.
 ## 1. Add it
 
 ```powershell
-git subtree add --prefix ext/android-port-launcher https://github.com/Plastiquewind/android-port-launcher.git main --squash
+git submodule add https://github.com/Plastiquewind/android-port-launcher.git ext/android-port-launcher
 ```
 
-A game's build usually looks for it in this order: a `PORT_LAUNCHER` environment variable, the subtree folder, a
+A game's build usually looks for it in this order: a `PORT_LAUNCHER` environment variable, the submodule folder, a
 checkout beside the project.
 
 ## 2. `android/port.json`
