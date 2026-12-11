@@ -23,6 +23,7 @@ plain strings or `{"en": …, "ru": …, "de": …, "pl": …}`.
 |---|---|
 | `schema` | `1` |
 | `app.label` | The app's name (notifications, banners) |
+| `app.iconLabel` | Optional shorter name under the home-screen icon; the `<application>` label in the manifest stays the name in the system's app list |
 | `app.title`, `app.subtitle` | The launcher's header |
 | `app.javaPackage` | The launcher's package; default `<manifest package>.launcher` |
 | `app.logTag` | The game's logcat tag (for reference) |

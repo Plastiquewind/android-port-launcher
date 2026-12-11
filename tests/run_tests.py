@@ -195,6 +195,14 @@ def tool_checks(folder):
             "Android 8-10 ask for the storage permissions the manifest declares"
     assert old.count("requestLegacyExternalStorage") == 1 and '<application android:requestLegacyExternalStorage="true"' in old, \
         "Android 10 reads game files by path in the legacy storage view"
+    assert "android:label" not in text.split("LauncherActivity", 1)[1].split(">", 1)[0], \
+        "without app.iconLabel the home-screen entry shows the application label"
+    spec["app"]["iconLabel"] = 'Ex & "Short"'
+    named = folder / "named.port.json"
+    named.write_text(json.dumps(spec), encoding="utf-8")
+    short = Path(launcher.prepare(named, manifest, folder / "prepared-named")["manifest"]).read_text(encoding="utf-8")
+    assert 'android:label="Ex &amp; &quot;Short&quot;"' in short.split("LauncherActivity", 1)[1].split(">", 1)[0], \
+        "app.iconLabel names the home-screen entry"
     rendered = Path(result["sources"][0]).read_text(encoding="utf-8")
     assert rendered.startswith("package org.example.port.launcher;"), rendered[:60]
     assert json.loads((Path(result["assets"]) / "launcher/build.json").read_text())["versionCode"] == 30110

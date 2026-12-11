@@ -30,6 +30,7 @@ import re
 import subprocess
 import sys
 from xml.etree import ElementTree
+from xml.sax.saxutils import escape as xml_escape
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = ROOT / "android/src/port/launcher"
@@ -76,6 +77,8 @@ def validate(spec):
     need(spec.get("schema") == 1, "schema must be 1")
     app = spec.get("app") or {}
     need(isinstance(app.get("label"), str) and app.get("label"), "app.label is required")
+    if "iconLabel" in app:
+        need(isinstance(app["iconLabel"], str) and app["iconLabel"].strip(), "app.iconLabel must be a non-empty text")
     for key in ("title", "subtitle"):
         if key in app:
             need(text_ok(app[key]), f"app.{key} must be a text or a map of texts")
@@ -254,9 +257,11 @@ def expand_manifest(text, spec, package):
     probe = (app.get("processes") or {}).get("probe", ":probe")
     vulkan = any(m.get("kind") in ("vulkan", "turnip") for m in (spec.get("renderers") or {}).get("modes", []))
     changes = "orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode|density"
+    # The name under the home-screen icon; without it Android shows the <application> label there too.
+    icon = f' android:label="{xml_escape(app["iconLabel"], {chr(34): "&quot;"})}"' if app.get("iconLabel") else ""
     body = [
         "    <!-- The launcher base (tools/launcher.py): the home-screen entry. -->",
-        f'    <activity android:name="{package}.LauncherActivity" android:exported="true"{where}',
+        f'    <activity android:name="{package}.LauncherActivity" android:exported="true"{where}{icon}',
         '        android:theme="@android:style/Theme.Material.NoActionBar"',
         f'        android:configChanges="{changes}">',
         "      <intent-filter>",
