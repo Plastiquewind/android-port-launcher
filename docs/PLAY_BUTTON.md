@@ -26,7 +26,7 @@ port needs no animator, texture or patch of its own. The code is `ActionButton` 
 | `theme.playGlow` | The translucent glow of the fill and the pulsing outline of a ready button | `theme.accent`, then `#E8742A` |
 | `theme.playParticles` | The particles and the passing highlight | `theme.text`, then `#F2F4F7` |
 | `theme.text` | The label | `#F2F4F7` |
-| `theme.playEffect` | A ready button's animation: `sparkle` (pulse, highlight and particles), `pulse` (a slow 5.2 s pulse of outline and fill only), `none` | `sparkle` |
+| `theme.playEffect` | A ready button's animation: `sparkle` (pulse, highlight and particles), `pulse` (a slow 5.2 s pulse of outline and fill only), `none` | `none` |
 
 `playGlow` and `playParticles` are opaque `#RRGGBB`; the code computes the alphas. `tools/launcher.py check`
 rejects other formats.
@@ -47,6 +47,8 @@ Colours belong to their card: choosing another distribution does not repaint the
 **Return to game** keeps the distribution's fill and outline without the ready animation.
 
 ## The effect
+
+A ready button is static unless the port asks for `sparkle` or `pulse`; the default is `none`.
 
 1. The fill is a `GradientDrawable` (14 dp corners, 2 dp outline) under the standard ripple.
 2. `ActionButton.onDraw()` clips to the rounded shape before the label, so nothing leaves the button.

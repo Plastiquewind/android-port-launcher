@@ -72,7 +72,7 @@ def validate(spec):
 
     theme_colours(spec.get("theme", {}), "theme", ("playGlow", "playParticles"))
     theme = spec.get("theme")
-    effect = theme.get("playEffect", "sparkle") if isinstance(theme, dict) else "sparkle"
+    effect = theme.get("playEffect", "none") if isinstance(theme, dict) else "none"
     need(effect in ("sparkle", "pulse", "none"), "theme.playEffect must be sparkle, pulse or none")
     need(spec.get("schema") == 1, "schema must be 1")
     app = spec.get("app") or {}

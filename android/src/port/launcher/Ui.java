@@ -45,8 +45,8 @@ final class Ui {
     final int backgroundShade;
     final int card, cardStroke, cell, accent, accentDark, primaryFill, playGlow, playParticles, text, muted, error, good;
     final Typeface titleFont, bold, regular;
-    /** theme.playEffect: "sparkle" (pulse, sheen and particles; the default), "pulse" (the outline
-     *  breathes slowly, nothing moves across the button) or "none". */
+    /** theme.playEffect: "sparkle" (pulse, sheen and particles), "pulse" (the outline
+     *  breathes slowly, nothing moves across the button) or "none" (the default). */
     final String playEffect;
 
     Ui(Activity activity) {
@@ -73,7 +73,7 @@ final class Ui {
         muted = colour(t, "muted", 0xFFA7AFBC);
         error = colour(t, "error", 0xFFFF8C7A);
         good = colour(t, "good", 0xFF9FD59A);
-        playEffect = t == null ? "sparkle" : t.optString("playEffect", "sparkle");
+        playEffect = t == null ? "none" : t.optString("playEffect", "none");
         titleFont = font(t.optString("titleFont", "sans-serif-medium"));
         bold = Typeface.create("sans-serif-medium", Typeface.NORMAL);
         regular = Typeface.create("sans-serif", Typeface.NORMAL);
