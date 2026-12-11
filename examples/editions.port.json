@@ -24,8 +24,7 @@
     "primaryFill": "#402C0E",
     "text": "#FFFFFF",
     "muted": "#A5A5B2",
-    "error": "#FF7D6E",
-    "titleFont": "serif-bold"
+    "error": "#FF7D6E"
   },
   "distributions": [
     {
