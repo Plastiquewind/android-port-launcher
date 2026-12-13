@@ -82,6 +82,17 @@ def run(*args):
     return subprocess.run([str(a) for a in args], capture_output=True, text=True, encoding="utf-8", errors="replace")
 
 
+def signer_digest(text):
+    """The SHA-256 of the first signing certificate in `apksigner verify --print-certs` output.
+
+    Build-tools up to 36 print "Signer #1 certificate SHA-256 digest: ..."; build-tools 37 names the scheme
+    instead, as in "V3.0 Signer: certificate SHA-256 digest: ...". Both forms are accepted, and the first
+    certificate listed is the one taken."""
+    found = re.search(r"^(?:Signer #1|V\d+(?:\.\d+)? Signer(?: \([^)]*\))?:) certificate SHA-256 digest: ([0-9a-fA-F]{64})\s*$",
+                      text, re.M)
+    return found.group(1).lower() if found else None
+
+
 def apk_facts(path, tools):
     """package, versionCode, versionName, minSdk, abis and the signing certificate of one APK."""
     result = run(tool(tools, "aapt2"), "dump", "badging", path)
@@ -104,11 +115,12 @@ def apk_facts(path, tools):
     signer = tool(tools, "apksigner")
     if signer:
         verified = run(signer, "verify", "--print-certs", path)
-        digest = re.search(r"^Signer #1 certificate SHA-256 digest: ([0-9a-f]{64})$", verified.stdout, re.M)
+        digest = signer_digest(verified.stdout)
         if verified.returncode == 0 and digest:
-            facts["signer"] = digest.group(1)
+            facts["signer"] = digest
         else:
-            print(f"warning: apksigner did not verify {path}: {(verified.stderr or verified.stdout).strip()[-300:]}", file=sys.stderr)
+            print(f"warning: apksigner did not verify {path} (exit code {verified.returncode})\n"
+                  f"--- stdout ---\n{verified.stdout.strip()}\n--- stderr ---\n{verified.stderr.strip()}", file=sys.stderr)
     else:
         print("warning: no apksigner in " + str(tools) + "; signer left out", file=sys.stderr)
     return facts

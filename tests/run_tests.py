@@ -8,7 +8,7 @@
 2. native/zipmount.c against the index the Java check wrote (zig cc or a system C compiler), and a
    warning-free NDK compile for Android when the NDK is installed.
 3. tools/launcher.py: every example port.json validates, sources render into a game's package and
-   the manifest markers expand.
+   the manifest markers expand; tools/update_manifest.py reads the signer from apksigner's output.
 """
 import json
 import os
@@ -29,6 +29,7 @@ import test_diagnostics
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import launcher  # noqa: E402
+import update_manifest  # noqa: E402
 
 
 def sdk():
@@ -229,7 +230,14 @@ def tool_checks(folder):
             raise AssertionError("invalid RAM default must be refused: " + repr(change))
         except launcher.SpecError:
             pass
-    print("tools: port.json validation, sources and manifest expansion work")
+    digest = "ab" * 32
+    assert update_manifest.signer_digest(f"Signer #1 certificate DN: CN=Example\nSigner #1 certificate SHA-256 digest: {digest}\n") == digest, \
+        "apksigner up to build-tools 36 names the signer by number"
+    assert update_manifest.signer_digest(f"V3.0 Signer: certificate DN: CN=Example\r\nV3.0 Signer: certificate SHA-256 digest: {digest.upper()}\r\n"
+                                         f"V3.0 Signer: certificate SHA-1 digest: {'cd' * 20}\r\n") == digest, \
+        "apksigner of build-tools 37 names the signer by scheme"
+    assert update_manifest.signer_digest("WARNING: Restricted methods will be blocked\n") is None
+    print("tools: port.json validation, sources and manifest expansion work; update_manifest reads both apksigner formats")
     return True
 
 
