@@ -35,6 +35,7 @@ plain strings or `{"en": …, "ru": …, "de": …, "pl": …}`.
 | `app.allFilesAccess` | The game reads files by path outside the app's folders, so the launcher asks for all-files access (default `true`) |
 | `app.localNetwork` | A LAN game: asks for `ACCESS_LOCAL_NETWORK` (Android 17) before the first start |
 | `app.autoLaunch` | The app icon starts the last game directly when its previous start of this build reached its first frame |
+| `app.adrenoOnly` | The port supports only Adreno GPUs (default `false`). On any other GPU the launcher says so once per install, in a dialog before the first start, and the diagnostic report marks the GPU as not supported; the game still starts. A GPU the launcher could not identify gets no warning |
 | `app.processes.launcher`, `app.processes.probe` | Process names (defaults `:launcher`, `:probe`) |
 | `app.licenses` | Asset files and folders (ending in `/`) for the Licenses screen: a path or `{"path": …, "title": …}`; `licenses/` is always added |
 | `app.mountSidecarLimitMB` | How many MB of compressed files a stored ZIP may need unpacked beside it to be played in place (256) |

@@ -851,6 +851,7 @@ public final class LauncherActivity extends Activity {
         }
         if (needsAllFiles() && !Storage.allFiles(this)) { Storage.requestAllFiles(this, ASK_PERMISSION); return; }
         if (spec.localNetwork && unasked(Storage.LOCAL_NETWORK, "asked.lan")) { explainLan(d); return; }
+        if (gpuUnwarned()) { warnGpu(d); return; }
         if (Probe.running(this) && probeDecides(d)) {
             /* A few seconds at most: the driver check decides whether the chosen DXVK mode runs. */
             setBusy(Texts.PLAY, Texts.t(this, Texts.R_CHECKING));
@@ -882,6 +883,22 @@ public final class LauncherActivity extends Activity {
             })
             .setNegativeButton(Texts.t(this, Texts.NOT_NOW), (dlg, w) -> {
                 State.put(this, State.CHOICES, "asked.lan", "1");
+                play(d);
+            }));
+    }
+
+    /** A port that supports only Adreno GPUs (app.adrenoOnly) on another GPU, not yet told so. */
+    private boolean gpuUnwarned() {
+        return spec.adrenoOnly && gpu != null && gpu.unsupported()
+            && !"1".equals(State.get(this, State.CHOICES, "warned.gpu", "0"));
+    }
+
+    /** Once per install, before the first start: the port is not supported on this GPU. The game
+     *  still starts; going back from the dialog starts nothing and asks again at the next Play. */
+    private void warnGpu(Spec.Distribution d) {
+        ui.show(ui.dialog().setTitle(Texts.t(this, Texts.GPU_TITLE)).setMessage(Texts.fmt(this, Texts.GPU_UNSUPPORTED, gpu.renderer))
+            .setPositiveButton(Texts.t(this, Texts.UNDERSTAND), (dlg, w) -> {
+                State.put(this, State.CHOICES, "warned.gpu", "1");
                 play(d);
             }));
     }
@@ -1803,7 +1820,8 @@ public final class LauncherActivity extends Activity {
 
     private void copyDiagnostics() {
         String gpuText = gpu == null ? "not checked" : gpu.renderer + " (" + gpu.vendor + ")"
-            + "; GLES DXT=" + (gpu.probed ? Boolean.toString(gpu.s3tc) : "unknown") + "; Vulkan=" + Gpu.version(gpu.vulkan);
+            + "; GLES DXT=" + (gpu.probed ? Boolean.toString(gpu.s3tc) : "unknown") + "; Vulkan=" + Gpu.version(gpu.vulkan)
+            + Diagnostics.gpuSupport(spec.adrenoOnly, gpu.unsupported());
         String mode = effectiveRenderer(selected);
         boolean current = textureScan != null && textureSourceKey().equals(textureSource);
         String textureText = Diagnostics.textures(!spec.textureBackend.isEmpty(), gpu != null,

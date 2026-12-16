@@ -213,13 +213,15 @@ def tool_checks(folder):
         m.pop("driver", None)
     licenses = dict(spec["app"], licenses=[{"title": "no path"}])
     for wrong, why in ((broken, "an unknown renderer"), (dict(spec, renderers=dict(spec["renderers"], modes=turnip)), "a Turnip mode without its driver"),
-                       (dict(spec, app=licenses), "a license entry without a path")):
+                       (dict(spec, app=licenses), "a license entry without a path"),
+                       (dict(spec, app=dict(spec["app"], adrenoOnly="yes")), "app.adrenoOnly that is not a boolean")):
         try:
             launcher.validate(wrong)
             raise AssertionError(why + " must be refused")
         except launcher.SpecError:
             pass
     launcher.validate(dict(spec, app=dict(spec["app"], licenses=["LICENSE.txt", {"path": "native-licenses/", "title": "Native"}])))
+    launcher.validate(dict(spec, app=dict(spec["app"], adrenoOnly=True)))
     memory_option = dict(key="large_address_aware", type="bool", default="0", defaultMinRamGiB=5, arm64Only=True)
     launcher.validate(dict(spec, options=[memory_option]))
     for change in ({"defaultMinRamGiB": -1}, {"defaultMinRamGiB": 5.5}, {"defaultMinRamGiB": True},

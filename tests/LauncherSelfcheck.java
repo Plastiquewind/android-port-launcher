@@ -39,6 +39,7 @@ public final class LauncherSelfcheck {
         launches(new File(fixtures, "state"));
         memoryDefaults();
         probe();
+        gpuSupport();
         List<Spec.Distribution> dists = Collections.singletonList(mainGame());
         archive(new File(fixtures, "game.zip"), dists, new File(fixtures, "work"));
         zip64(new File(fixtures, "zip64.zip"));
@@ -245,6 +246,23 @@ public final class LauncherSelfcheck {
     }
 
     /** The driver check's report decides the DXVK modes; unchecked ones are never picked by themselves. */
+    /** app.adrenoOnly: which GPUs are told the port does not support them. */
+    static void gpuSupport() {
+        String[][] others = {{"Mali-G78 MP14", "ARM"}, {"Immortalis-G715", "ARM"}, {"Samsung Xclipse 940", "Samsung Electronics Co., Ltd."},
+            {"PowerVR D-Series DXT-48-1536", "Imagination Technologies"}};
+        for (String[] g : others) check(Gpu.unsupported(g[0], g[1], false), g[0] + " is not supported");
+        check(!Gpu.unsupported("Adreno (TM) 650", "Qualcomm", false), "Adreno 650 is supported");
+        check(!Gpu.unsupported("Adreno (TM) 830", "", false), "an Adreno name alone is enough");
+        check(!Gpu.unsupported("ANGLE (Qualcomm)", "Qualcomm", false), "Qualcomm as maker is enough");
+        check(!Gpu.unsupported("Some future name", "Unknown", true), "a Qualcomm SoC is supported whatever its GPU name");
+        check(!Gpu.unsupported("", "", false), "a probe that named no GPU is not unsupported");
+        check(!Gpu.unsupported(null, null, false), "no probe result is not unsupported");
+        check(Diagnostics.gpuSupport(true, true).contains("not supported"), "the report says when the GPU is not supported");
+        check(Diagnostics.gpuSupport(false, true).isEmpty(), "a port without adrenoOnly keeps its report");
+        check(Diagnostics.gpuSupport(true, false).isEmpty(), "an Adreno GPU adds nothing to the report");
+        check(Texts.fmt(null, Texts.GPU_UNSUPPORTED, "Mali-G78 MP14").contains("(Mali-G78 MP14)"), "the warning names the GPU");
+    }
+
     static void probe() {
         Spec.Mode dxvk = mode("dxvk", "vulkan"), turnip = mode("turnip", "turnip"), gles = mode("gles", "gles");
         java.util.Map<String, String> mali = Probe.parse("stock.status=missing\nstock.device=Mali-G715\nstock.vendor=13b5\n"

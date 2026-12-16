@@ -23,6 +23,11 @@ final class Diagnostics {
             + "\nInput devices:" + inputDevices();
     }
 
+    /** The end of the GPU line: in a port that supports only Adreno GPUs, says when this GPU is another one. */
+    static String gpuSupport(boolean adrenoOnly, boolean unsupported) {
+        return adrenoOnly && unsupported ? "; not supported by this port (only Adreno)" : "";
+    }
+
     /** The texture line of the report, in English like the rest of it. The launcher's own status line says
      *  "Checking…" whenever it has no result yet, which in a report is wrong when no check ever ran. */
     static String textures(boolean used, boolean gpuKnown, boolean filesReady, boolean scanning, TextureBackend.Scan scan) {

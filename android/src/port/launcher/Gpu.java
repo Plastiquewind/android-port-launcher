@@ -46,7 +46,25 @@ final class Gpu {
 
     /** Qualcomm by the GPU name, the SoC maker, or the Adreno kernel driver. */
     boolean qualcomm() {
-        if (adreno != 0 || renderer.contains("Adreno") || vendor.contains("Qualcomm")) return true;
+        return adreno != 0 || adrenoName(renderer, vendor) || qualcommSoc();
+    }
+
+    /** A port that supports only Adreno GPUs (port.json app.adrenoOnly): whether this GPU is another one. */
+    boolean unsupported() { return unsupported(renderer, vendor, qualcommSoc()); }
+
+    /** Not an Adreno GPU, for certain: the probe named the GPU and neither the name, its maker nor the
+     *  SoC is Qualcomm's. A probe that named nothing is unknown, never unsupported. */
+    static boolean unsupported(String renderer, String vendor, boolean qualcommSoc) {
+        if (renderer == null || renderer.trim().isEmpty()) return false;
+        return !qualcommSoc && !adrenoName(renderer, vendor == null ? "" : vendor);
+    }
+
+    private static boolean adrenoName(String renderer, String vendor) {
+        return renderer.contains("Adreno") || vendor.contains("Qualcomm");
+    }
+
+    /** The SoC maker, or the Adreno kernel driver. */
+    private static boolean qualcommSoc() {
         if (Build.VERSION.SDK_INT >= 31 && ("QTI".equalsIgnoreCase(Build.SOC_MANUFACTURER) || "Qualcomm".equalsIgnoreCase(Build.SOC_MANUFACTURER)))
             return true;
         return new File("/dev/kgsl-3d0").exists();

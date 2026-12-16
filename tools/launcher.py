@@ -82,6 +82,8 @@ def validate(spec):
     for key in ("title", "subtitle"):
         if key in app:
             need(text_ok(app[key]), f"app.{key} must be a text or a map of texts")
+    if "adrenoOnly" in app:
+        need(isinstance(app["adrenoOnly"], bool), "app.adrenoOnly must be true or false")
     github = app.get("github", "")
     need(github == "" or re.fullmatch(r"[\w.-]+/[\w.-]+", github or ""), "app.github must be OWNER/NAME or empty")
     for language in app.get("languages", ["en"]):

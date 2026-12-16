@@ -92,7 +92,7 @@ final class Spec {
     final JSONObject json;
     final String label, logTag, storage, github, hooks, textureBackend;
     final Object title, subtitle, gameFilesHint, optionsHint;
-    final boolean allFilesAccess, localNetwork, updates, autoLaunch;
+    final boolean allFilesAccess, localNetwork, updates, autoLaunch, adrenoOnly;
     final List<String> languages = new ArrayList<>();
     final List<Distribution> distributions = new ArrayList<>();
     final List<Mode> modes = new ArrayList<>();
@@ -134,6 +134,7 @@ final class Spec {
         localNetwork = app.optBoolean("localNetwork", false);
         updates = app.optBoolean("updates", true) && !github.isEmpty();
         autoLaunch = app.optBoolean("autoLaunch", false);
+        adrenoOnly = app.optBoolean("adrenoOnly", false);
         strings(app.optJSONArray("languages"), languages);
         if (languages.isEmpty()) languages.add("en");
         JSONArray texts = app.optJSONArray("licenses");
