@@ -177,6 +177,8 @@ def main():
     parser.add_argument("--asset-pattern", default=r"\.apk$", help="regex for the APK asset name")
     parser.add_argument("--build-tools", help="folder with aapt2 and apksigner")
     parser.add_argument("--no-download", action="store_true", help="never download; releases without facts are left out")
+    parser.add_argument("--require-signer", action="store_true",
+                        help="fail when apksigner gives no signing certificate for an APK, instead of leaving it out")
     parser.add_argument("--include-prereleases", action="store_true",
                         help="treat pre-releases as releases (testing; GitHub's latest link ignores them)")
     args = parser.parse_args()
@@ -229,6 +231,9 @@ def main():
                     raise SystemExit(f"{path}: {path.stat().st_size} bytes, the release asset has {asset['size']}")
                 facts = apk_facts(path, tools)
                 facts["sha256"] = actual
+                if args.require_signer and not facts["signer"]:
+                    raise SystemExit(f"{release['tag_name']}: no signing certificate for {asset['name']} (see the "
+                                     "apksigner output above); update.json is not written without it")
                 if path.parent == Path(scratch):
                     path.unlink()
             used[key] = facts

@@ -59,7 +59,9 @@ the new `update.json` matches the attached one byte for byte.
 
 - `latest`: the highest versionCode among releases that are not pre-releases (`null` while there are none).
 - `signer`: the SHA-256 of the signing certificate. The launcher warns in advance when a release is signed with
-  another key and would not install over the installed version.
+  another key and would not install over the installed version. When apksigner cannot read it, the tool leaves it
+  out with a warning, and the launcher then cannot warn; `--require-signer` (set in `ci/update-manifest.yml`) makes
+  the run fail instead, so a missing signer shows as a red workflow run rather than a quietly weaker `update.json`.
 - `history`: up to 30 versions; the first 10 carry `notes`, for "what's new since your version".
 - New fields are only added compatibly; an incompatible change becomes `schema: 2`.
 
