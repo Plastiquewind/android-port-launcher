@@ -245,7 +245,6 @@ public final class LauncherSelfcheck {
         return m;
     }
 
-    /** The driver check's report decides the DXVK modes; unchecked ones are never picked by themselves. */
     /** app.adrenoOnly: which GPUs are told the port does not support them. */
     static void gpuSupport() {
         String[][] others = {{"Mali-G78 MP14", "ARM"}, {"Immortalis-G715", "ARM"}, {"Samsung Xclipse 940", "Samsung Electronics Co., Ltd."},
@@ -263,6 +262,7 @@ public final class LauncherSelfcheck {
         check(Texts.fmt(null, Texts.GPU_UNSUPPORTED, "Mali-G78 MP14").contains("(Mali-G78 MP14)"), "the warning names the GPU");
     }
 
+    /** The driver check's report decides the DXVK modes; unchecked ones are never picked by themselves. */
     static void probe() {
         Spec.Mode dxvk = mode("dxvk", "vulkan"), turnip = mode("turnip", "turnip"), gles = mode("gles", "gles");
         java.util.Map<String, String> mali = Probe.parse("stock.status=missing\nstock.device=Mali-G715\nstock.vendor=13b5\n"
