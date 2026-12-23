@@ -102,7 +102,8 @@ public final class Launch {
         if (!spec.overlayMenu) return result;
         for (int page = 0; page < LauncherActivity.PAGES.length; ++page) for (Spec.Option o : spec.options(distribution.id)) {
             if (!LauncherActivity.PAGES[page].equals(o.page)) continue;
-            if (!inOverlay(o) || (o.arm64Only && !android.os.Process.is64Bit()) || !fitsScreen(activity, o)) continue;
+            if (!inOverlay(o) || (o.arm64Only && !android.os.Process.is64Bit()) || !fitsScreen(activity, o)
+                || !shown(activity, spec, o)) continue;
             Map<String, Object> entry = new HashMap<>();
             entry.put("key", o.key);
             entry.put("type", o.type);
@@ -202,6 +203,32 @@ public final class Launch {
         android.graphics.Point size = new android.graphics.Point();
         display.getRealSize(size);
         return fitsScreen(option.minScreenAspect, size.x, size.y);
+    }
+
+    /** Whether the other options have the values this one is shown with (shownWhen). Hiding is for the player's eyes
+     *  only: a hidden option keeps its value and the game still gets it. */
+    static boolean shown(Context context, Spec spec, Spec.Option option) {
+        for (Map.Entry<String, List<String>> condition : option.shownWhen.entrySet())
+            for (Spec.Option other : spec.options)
+                if (other.key.equals(condition.getKey()) && !shownWith(option, other.key, switchValue(other, option(context, other)))) return false;
+        return true;
+    }
+
+    /** A bool's value as port.json's shownWhen writes it: 1 or 0, also for a default of true or false. */
+    static String switchValue(Spec.Option option, String value) {
+        return !"bool".equals(option.type) ? value : "1".equals(value) || "true".equals(value) ? "1" : "0";
+    }
+
+    /** Whether the option is shown while the option of that key has this value. */
+    static boolean shownWith(Spec.Option option, String key, String value) {
+        List<String> values = option.shownWhen.get(key);
+        return values == null || values.contains(value);
+    }
+
+    /** Whether another option's visibility depends on the option of that key. */
+    static boolean controls(List<Spec.Option> options, String key) {
+        for (Spec.Option option : options) if (option.shownWhen.containsKey(key)) return true;
+        return false;
     }
 
     static boolean fitsScreen(double minAspect, int width, int height) {

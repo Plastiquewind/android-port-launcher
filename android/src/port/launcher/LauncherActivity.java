@@ -1439,7 +1439,7 @@ public final class LauncherActivity extends Activity {
         }
         for (Spec.Option o : list) {
             if (o.arm64Only && !android.os.Process.is64Bit()) continue;
-            if (!Launch.fitsScreen(this, o)) continue;
+            if (!Launch.fitsScreen(this, o) || !Launch.shown(this, spec, o)) continue;
             int at = java.util.Arrays.asList(PAGES).indexOf(o.page);
             if (at < 0 || at == PAGES.length - 1) at = 0;
             if (cards[at] == null) cards[at] = section(optionPages[at], Texts.OPTIONS);
@@ -1449,7 +1449,10 @@ public final class LauncherActivity extends Activity {
             first[at] = false;
             if ("bool".equals(o.type)) {
                 block.addView(ui.toggle(Texts.of(this, o.title), Texts.of(this, o.hint), "1".equals(value) || "true".equals(value),
-                    on -> State.put(this, State.CHOICES, key, on ? "1" : "0")));
+                    on -> {
+                        State.put(this, State.CHOICES, key, on ? "1" : "0");
+                        if (Launch.controls(list, o.key)) refresh(Texts.OPTIONS);
+                    }));
             } else if ("range".equals(o.type)) {
                 int current;
                 try { current = Integer.parseInt(value.trim()); } catch (NumberFormatException e) { current = o.min; }

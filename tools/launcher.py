@@ -167,6 +167,18 @@ def validate(spec):
              f"option {o.get('key')}: overlay must be true or false")
         need(not (o.get("overlay") and o.get("type") == "text"),
              f"option {o.get('key')}: a text option cannot be in the overlay menu")
+        when = o.get("shownWhen", {})
+        need(isinstance(when, dict), f"option {o.get('key')}: shownWhen must map option keys to values")
+        for other, values in when.items() if isinstance(when, dict) else ():
+            values = values if isinstance(values, list) else [values]
+            source = next((x for x in spec.get("options", []) if x.get("key") == other), None)
+            need(source is not None and other != o.get("key") and source.get("type", "bool") in ("bool", "choice"),
+                 f"option {o.get('key')}: shownWhen names {other!r}, which is not another bool or choice option")
+            if source is None:
+                continue
+            allowed = [c.get("value") for c in source.get("choices", [])] if source.get("type") == "choice" else ["0", "1"]
+            need(values and all(value in allowed for value in values),
+                 f"option {o.get('key')}: shownWhen {other} must be among {', '.join(map(str, allowed))}")
         for only in o.get("only", []):
             need(only in ids, f"option {o.get('key')}: unknown distribution {only}")
         if o.get("type") == "choice":

@@ -239,6 +239,15 @@ def tool_checks(folder):
             raise AssertionError("invalid RAM default must be refused: " + repr(change))
         except launcher.SpecError:
             pass
+    quality = dict(key="quality", type="choice", default="low", choices=[{"value": "low"}, {"value": "custom"}])
+    launcher.validate(dict(spec, options=[quality, dict(key="shadows", shownWhen={"quality": "custom"})]))
+    launcher.validate(dict(spec, options=[quality, dict(key="shadows", shownWhen={"quality": ["low", "custom"]})]))
+    for when in ("quality", {"other": "custom"}, {"quality": "high"}, {"quality": []}, {"shadows": "1"}):
+        try:
+            launcher.validate(dict(spec, options=[quality, dict(key="shadows", shownWhen=when)]))
+            raise AssertionError("invalid shownWhen must be refused: " + repr(when))
+        except launcher.SpecError:
+            pass
     digest = "ab" * 32
     assert update_manifest.signer_digest(f"Signer #1 certificate DN: CN=Example\nSigner #1 certificate SHA-256 digest: {digest}\n") == digest, \
         "apksigner up to build-tools 36 names the signer by number"

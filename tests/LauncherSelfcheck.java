@@ -86,6 +86,16 @@ public final class LauncherSelfcheck {
         check(Launch.fitsScreen(1.8, 1080, 2340), "a 19.5:9 portrait size fits a 1.8 screen aspect");
         check(Launch.fitsScreen(0, 1024, 768), "no screen aspect: every screen fits");
         check(Launch.fitsScreen(1.8, 0, 0), "an unknown screen size shows the option");
+        Spec.Option detail = new Spec.Option();
+        check(Launch.shownWith(detail, "quality", "low"), "an option without shownWhen is always shown");
+        detail.shownWhen.put("quality", Arrays.asList("custom", "expert"));
+        check(Launch.shownWith(detail, "quality", "custom") && Launch.shownWith(detail, "quality", "expert"),
+            "shownWhen shows the option with each of its values");
+        check(!Launch.shownWith(detail, "quality", "low"), "and hides it with any other");
+        option.type = "bool";
+        check("1".equals(Launch.switchValue(option, "true")) && "0".equals(Launch.switchValue(option, "")), "a bool compares as 1 or 0");
+        check(Launch.controls(Arrays.asList(option, detail), "quality") && !Launch.controls(Arrays.asList(option, detail), "detail"),
+            "only an option named in shownWhen redraws the page");
     }
 
     /** The overlay menu: which options it lists, and which values it may store. */

@@ -76,6 +76,8 @@ final class Spec {
         double minScreenAspect;
         /** In the game's overlay menu (app.overlayMenu): true or false as port.json says, null by the option's kind. */
         Boolean overlay;
+        /** Other options' keys and the values of theirs with which this one is shown; empty: always shown. */
+        java.util.Map<String, List<String>> shownWhen = new java.util.LinkedHashMap<>();
         Object title, hint;
         List<String> only = new ArrayList<>();
         List<String> choices = new ArrayList<>();
@@ -231,6 +233,15 @@ final class Spec {
             option.arm64Only = o.optBoolean("arm64Only", false);
             option.minScreenAspect = o.optDouble("minScreenAspect", 0);
             option.overlay = o.has("overlay") ? (Boolean) o.optBoolean("overlay") : null;
+            JSONObject when = o.optJSONObject("shownWhen");
+            JSONArray keys = when != null ? when.names() : null;
+            if (keys != null) for (int j = 0; j < keys.length(); ++j) {
+                List<String> values = new ArrayList<>();
+                JSONArray several = when.optJSONArray(keys.getString(j));
+                if (several != null) strings(several, values);
+                else values.add(when.getString(keys.getString(j)));
+                option.shownWhen.put(keys.getString(j), values);
+            }
             option.extra = o.optString("extra", "");
             option.page = o.optString("page", "game");
             option.title = o.opt("title") != null ? o.opt("title") : option.key;
