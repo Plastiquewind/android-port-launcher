@@ -193,6 +193,9 @@ if (launch != null && launch.overlayMenu()) {
   either renderer and the display's rate. A limiter of the game's own must allow the highest rate from the start.
 - The FPS counter: `apply` stops and removes the `FpsOverlay` and adds one for the new mode. Stop it while the menu is
   open, or it counts the pause.
+- The on-screen pad's layout: with `TouchPad.Options.layouts` set (`new PadLayouts(file)`, a file in a folder the
+  player's backups include) and `Host.pad` returning the pad, the menu has an entry that opens an editor, where buttons
+  are moved, resized and hidden. Without them there is no entry and the pad is as before.
 - `onResume` calls `nativePause(false)` only while the menu is closed (`overlay.isOpen()`), and the activity calls
   `nativeHold(false)` before it ends the game.
 
