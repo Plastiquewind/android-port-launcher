@@ -214,7 +214,14 @@ def tool_checks(folder):
     licenses = dict(spec["app"], licenses=[{"title": "no path"}])
     for wrong, why in ((broken, "an unknown renderer"), (dict(spec, renderers=dict(spec["renderers"], modes=turnip)), "a Turnip mode without its driver"),
                        (dict(spec, app=licenses), "a license entry without a path"),
-                       (dict(spec, app=dict(spec["app"], adrenoOnly="yes")), "app.adrenoOnly that is not a boolean")):
+                       (dict(spec, app=dict(spec["app"], adrenoOnly="yes")), "app.adrenoOnly that is not a boolean"),
+                       (dict(spec, app=dict(spec["app"], overlayMenu="yes")), "app.overlayMenu that is neither a boolean nor an object"),
+                       (dict(spec, app=dict(spec["app"], overlayMenu={"handleSide": "top"})), "an overlay handle on no side"),
+                       (dict(spec, app=dict(spec["app"], overlayMenu={"handleHeight": 101})), "an overlay handle below the screen"),
+                       (dict(spec, app=dict(spec["app"], overlayMenu={"handleOpacity": 0})), "an invisible overlay handle"),
+                       (dict(spec, app=dict(spec["app"], overlayMenu={"side": "left"})), "an unknown overlay setting"),
+                       (dict(spec, options=[dict(spec["options"][0], overlay="yes")]), "overlay that is not a boolean"),
+                       (dict(spec, options=[{"key": "name", "type": "text", "overlay": True}]), "a text option in the overlay")):
         try:
             launcher.validate(wrong)
             raise AssertionError(why + " must be refused")

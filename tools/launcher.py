@@ -84,6 +84,19 @@ def validate(spec):
             need(text_ok(app[key]), f"app.{key} must be a text or a map of texts")
     if "adrenoOnly" in app:
         need(isinstance(app["adrenoOnly"], bool), "app.adrenoOnly must be true or false")
+    if "overlayMenu" in app:
+        overlay = app["overlayMenu"]
+        need(isinstance(overlay, (bool, dict)), "app.overlayMenu must be true, false or an object")
+        if isinstance(overlay, dict):
+            unknown = set(overlay) - {"handleSide", "handleHeight", "handleOpacity"}
+            need(not unknown, f"app.overlayMenu: unknown {', '.join(sorted(unknown))}")
+            need(overlay.get("handleSide", "right") in ("right", "left"), "app.overlayMenu.handleSide must be right or left")
+            height = overlay.get("handleHeight", 35)
+            need(type(height) is int and 0 <= height <= 100 and height % 5 == 0,
+                 "app.overlayMenu.handleHeight must be a percentage from 0 to 100 in steps of 5")
+            opacity = overlay.get("handleOpacity", 55)
+            need(type(opacity) is int and 10 <= opacity <= 100 and opacity % 5 == 0,
+                 "app.overlayMenu.handleOpacity must be a percentage from 10 to 100 in steps of 5")
     github = app.get("github", "")
     need(github == "" or re.fullmatch(r"[\w.-]+/[\w.-]+", github or ""), "app.github must be OWNER/NAME or empty")
     for language in app.get("languages", ["en"]):
@@ -150,6 +163,10 @@ def validate(spec):
              f"option {o.get('key')}: minScreenAspect must be 0 or a number from 1 to 4")
         need(type(o.get("arm64Only", False)) is bool,
              f"option {o.get('key')}: arm64Only must be a boolean")
+        need(type(o.get("overlay", False)) is bool,
+             f"option {o.get('key')}: overlay must be true or false")
+        need(not (o.get("overlay") and o.get("type") == "text"),
+             f"option {o.get('key')}: a text option cannot be in the overlay menu")
         for only in o.get("only", []):
             need(only in ids, f"option {o.get('key')}: unknown distribution {only}")
         if o.get("type") == "choice":

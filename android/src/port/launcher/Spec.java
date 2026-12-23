@@ -74,6 +74,8 @@ final class Spec {
         boolean arm64Only;
         /** Shown and passed to the game only on a screen at least this wide (long side over short side); 0: always. */
         double minScreenAspect;
+        /** In the game's overlay menu (app.overlayMenu): true or false as port.json says, null by the option's kind. */
+        Boolean overlay;
         Object title, hint;
         List<String> only = new ArrayList<>();
         List<String> choices = new ArrayList<>();
@@ -92,7 +94,10 @@ final class Spec {
     final JSONObject json;
     final String label, logTag, storage, github, hooks, textureBackend;
     final Object title, subtitle, gameFilesHint, optionsHint;
-    final boolean allFilesAccess, localNetwork, updates, autoLaunch, adrenoOnly;
+    /** Where the overlay menu's handle is until the player moves it: "right" or "left", and percent from the top. */
+    final String overlaySide;
+    final int overlayHeight, overlayOpacity;
+    final boolean allFilesAccess, localNetwork, updates, autoLaunch, adrenoOnly, overlayMenu;
     final List<String> languages = new ArrayList<>();
     final List<Distribution> distributions = new ArrayList<>();
     final List<Mode> modes = new ArrayList<>();
@@ -135,6 +140,11 @@ final class Spec {
         updates = app.optBoolean("updates", true) && !github.isEmpty();
         autoLaunch = app.optBoolean("autoLaunch", false);
         adrenoOnly = app.optBoolean("adrenoOnly", false);
+        JSONObject overlay = app.optJSONObject("overlayMenu");
+        overlayMenu = overlay != null || app.optBoolean("overlayMenu", false);
+        overlaySide = overlay != null ? overlay.optString("handleSide", "right") : "right";
+        overlayHeight = overlay != null ? overlay.optInt("handleHeight", 35) : 35;
+        overlayOpacity = overlay != null ? overlay.optInt("handleOpacity", 55) : 55;
         strings(app.optJSONArray("languages"), languages);
         if (languages.isEmpty()) languages.add("en");
         JSONArray texts = app.optJSONArray("licenses");
@@ -220,6 +230,7 @@ final class Spec {
             option.defaultMinRamGiB = o.optInt("defaultMinRamGiB", 0);
             option.arm64Only = o.optBoolean("arm64Only", false);
             option.minScreenAspect = o.optDouble("minScreenAspect", 0);
+            option.overlay = o.has("overlay") ? (Boolean) o.optBoolean("overlay") : null;
             option.extra = o.optString("extra", "");
             option.page = o.optString("page", "game");
             option.title = o.opt("title") != null ? o.opt("title") : option.key;

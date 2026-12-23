@@ -36,13 +36,14 @@ plain strings or `{"en": …, "ru": …, "de": …, "pl": …}`.
 | `app.localNetwork` | A LAN game: asks for `ACCESS_LOCAL_NETWORK` (Android 17) before the first start |
 | `app.autoLaunch` | The app icon starts the last game directly when its previous start of this build reached its first frame |
 | `app.adrenoOnly` | The port supports only Adreno GPUs (default `false`). On any other GPU the launcher says so once per install, in a dialog before the first start, and the diagnostic report marks the GPU as not supported; the game still starts. A GPU the launcher could not identify gets no warning |
+| `app.overlayMenu` | The port has a settings menu over the running game (default `false`): `true`, or an object with the handle's first place and look, which the player can change in the menu: `handleSide` (`right` or `left`), `handleHeight` (percent from the top in steps of 5, 35) and `handleOpacity` (10 to 100 percent in steps of 5, 55). Its colours are the theme's `card`, `cell`, `accent`, `text` and `muted`; its entries are the `options[]` below. The game's activity adds it, see section 5 |
 | `app.processes.launcher`, `app.processes.probe` | Process names (defaults `:launcher`, `:probe`) |
 | `app.licenses` | Asset files and folders (ending in `/`) for the Licenses screen: a path or `{"path": …, "title": …}`; `licenses/` is always added |
 | `app.mountSidecarLimitMB` | How many MB of compressed files a stored ZIP may need unpacked beside it to be played in place (256) |
 | `theme.*` | `background` (gradient colours), `card`, `cardStroke`, `cell`, `accent`, `accentDark`, `primaryFill`, `playGlow`, `playParticles`, `playEffect`, `text`, `muted`, `error`, `good`, `titleFont` (`sans-serif-medium` by default, the UI's own family; `serif-bold`, …), `backgroundImage` (an app drawable drawn over the gradient, cropped to the window), `backgroundShade` (a colour over that image, default `#99000000`); see [PLAY_BUTTON.md](PLAY_BUTTON.md) |
 | `distributions[]` | The game's distributions, below |
 | `renderers` | `default`, and `modes[]`: `id`, `kind` (`gles`, `vulkan` or `turnip`), `title`, `description`, `vulkan` (`"1.3"`), `minSdk`, `adreno` (`[600, 799]`), `libraries` (what must be in `nativeLibraryDir`), `driver` (required for `turnip`: the driver library the probe loads through adrenotools), `needsBC` (the game needs BC1–3 textures; default `true`) |
-| `options[]` | `key`, `type` (`bool`, `choice`, `range`, `text`), `default`, `title`, `hint`, `page` (`game`, `display`, `controls`, `diagnostics`, `about`; default `game`), `only` (distribution ids), `choices` (`value`, `title`; more than three become a list in a dialog); for `range` also `min`, `max`, `step`, `unit`; `defaultMinRamGiB` (a `bool` defaults to on only with at least this much RAM), `arm64Only`, `minScreenAspect` (shown only on a screen whose long side over short side is at least this, such as `1.8` for screens wider than 16:9; elsewhere the game gets an empty value) |
+| `options[]` | `key`, `type` (`bool`, `choice`, `range`, `text`), `default`, `title`, `hint`, `page` (`game`, `display`, `controls`, `diagnostics`, `about`; default `game`), `only` (distribution ids), `choices` (`value`, `title`; more than three become a list in a dialog); for `range` also `min`, `max`, `step`, `unit`; `defaultMinRamGiB` (a `bool` defaults to on only with at least this much RAM), `arm64Only`, `minScreenAspect` (shown only on a screen whose long side over short side is at least this, such as `1.8` for screens wider than 16:9; elsewhere the game gets an empty value), `overlay` (`true` or `false`: in the overlay menu or not; by default the Controls page, `fps_limit` and `fps_counter` are in; never a `text` option) |
 | `cleanup.categories[]` | `id`, `part`, `title`, `hint`, `globs` (`*`, `?`, `**`; `folder/` for a whole folder; case-insensitive) |
 | `textures.backend` | The game's class implementing `TextureBackend` (DXT to ETC2/ASTC) |
 | `hints.gameFiles`, `hints.options` | Hints in the Game files card and under the options |
@@ -139,6 +140,61 @@ The launcher treats a game as running ("Return to game", auto-launch returns to 
 - **`TextureBackend`** (the class in `textures.backend`): `scan`, `convert`, `undo`, `cancel`, `progress`,
   `message` over the game's own container; the card, the background work and the progress are the launcher's.
   Optionally `removeOriginals()` frees space after a conversion.
+
+### The overlay menu
+
+With `app.overlayMenu`, the player changes settings while the game runs. `Launch.overlayOptions()` describes the
+options (without `app.overlayMenu` it is empty) and `Launch.setOption(key, value)` stores a value where the launcher
+reads it; the menu itself is `OverlayMenu` in `android-port-app`, and the host's `nativeHold` stops the game behind it.
+Turn it on only with a host that has `nativeHold`. Create the menu once the game has started (it answers Android's back
+gesture from then on):
+
+```java
+static native void nativeHold(boolean hold);
+
+if (launch != null && launch.overlayMenu()) {
+    List<MenuOption> entries = new ArrayList<>();
+    for (Map<String, Object> option : launch.overlayOptions()) entries.add(MenuOption.of(option));
+    entries.add(MenuOption.bool("my_entry", "My entry", true));                // the port's own, not in port.json
+    overlay = new OverlayMenu(this, launch.language(), launch.overlayStyle(), entries, new OverlayMenu.Host() {
+        public boolean opened(boolean open) {
+            input.release();                                                   // the game's gamepad code
+            if (open) touchPad.stop(); else touchPad.start();
+            nativePause(open);                                                 // sound and input
+            nativeHold(open);                                                  // the game itself
+            return true;                                                       // the menu says "Game paused"
+        }
+        public boolean live(String key) { return key.startsWith("touch_"); }   // what apply() handles
+        public void apply(String key, String value) { ... touchPad.apply(options); }
+        public void save(String key, String value) { launch.setOption(key, value); }   // and the port's own entries
+        public boolean preview(String key, boolean on) {                       // the pad behind the faded menu
+            if (!key.equals("touch_controls_alpha")) return false;             // only what is set by eye
+            touchPad.preview(on);
+            return true;
+        }
+        public void gameKey(KeyEvent event) { gameKeyEvent(event); }           // the game's own key handling
+        public boolean free(int left, int top, int right, int bottom) { return touchPad.free(left, top, right, bottom); }
+    });
+    root.addView(overlay, new FrameLayout.LayoutParams(-1, -1));               // above every other view
+}
+```
+
+- `dispatchKeyEvent` and `dispatchGenericMotionEvent` ask `overlay.key(event)` and `overlay.motion(event)` first, once
+  the game has started, and return `true` when they do.
+- It opens with a swipe on its handle at the screen's edge, the gamepad's Select held for half a second, and the Back
+  key, which then no longer reaches the game as Escape; the pad's START, or an Escape key, still pauses. A short press
+  of Select reaches the game when it lifts, through `gameKey`.
+- The player moves the handle (press and hold, or the menu's own entries), since a phone's edge panel may sit on the
+  same spot. The menu keeps its place in the app's preferences.
+- `port.json` decides what the menu may list, in which order and words, and how it looks. Options stand under the
+  title of their launcher page, `fps_limit` and `fps_counter` under "Performance"; the port's own entries take a heading with `MenuOption.in("My section")`. The code answers one question:
+  `live`, whether `apply` changes an option in the running game. The menu leaves out the others.
+- The frame rate limit: `apply` hands the number to the host's `nativeFpsLimit(int fps)`, which changes the limiter of
+  either renderer and the display's rate. A limiter of the game's own must allow the highest rate from the start.
+- The FPS counter: `apply` stops and removes the `FpsOverlay` and adds one for the new mode. Stop it while the menu is
+  open, or it counts the pause.
+- `onResume` calls `nativePause(false)` only while the menu is closed (`overlay.isOpen()`), and the activity calls
+  `nativeHold(false)` before it ends the game.
 
 ## 6. The game's native code
 

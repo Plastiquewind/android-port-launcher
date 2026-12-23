@@ -19,6 +19,7 @@ import android.widget.FrameLayout;
 import android.widget.TextView;
 import java.io.File;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -87,6 +88,96 @@ public final class Launch {
     public String option(String key) {
         for (Spec.Option o : spec.options) if (o.key.equals(key)) return option(activity, o);
         return null;
+    }
+
+    /** Whether the port offers the settings menu over the running game (app.overlayMenu). */
+    public boolean overlayMenu() { return spec.overlayMenu; }
+
+    /** The options of the overlay menu, page by page as the launcher shows them and in its language, as port.app's
+     *  MenuOption.of reads them: key, type (bool, choice, range), title, section (the page's title, or
+     *  "Performance" for the frame rate options), value; for a choice values and
+     *  titles (String[]); for a range min, max, step (Integer) and unit. Empty without app.overlayMenu. */
+    public List<Map<String, Object>> overlayOptions() {
+        List<Map<String, Object>> result = new ArrayList<>();
+        if (!spec.overlayMenu) return result;
+        for (int page = 0; page < LauncherActivity.PAGES.length; ++page) for (Spec.Option o : spec.options(distribution.id)) {
+            if (!LauncherActivity.PAGES[page].equals(o.page)) continue;
+            if (!inOverlay(o) || (o.arm64Only && !android.os.Process.is64Bit()) || !fitsScreen(activity, o)) continue;
+            Map<String, Object> entry = new HashMap<>();
+            entry.put("key", o.key);
+            entry.put("type", o.type);
+            entry.put("title", Texts.of(activity, o.title));
+            entry.put("section", Texts.t(activity, performance(o) ? Texts.SECTION_PERFORMANCE : LauncherActivity.PAGE_TITLES[page]));
+            entry.put("value", option(activity, o));
+            if ("choice".equals(o.type)) {
+                String[] titles = new String[o.choices.size()];
+                for (int i = 0; i < titles.length; ++i) titles[i] = Texts.of(activity, o.choiceTitles.get(i));
+                entry.put("values", o.choices.toArray(new String[0]));
+                entry.put("titles", titles);
+            } else if ("range".equals(o.type)) {
+                entry.put("min", o.min);
+                entry.put("max", o.max);
+                entry.put("step", o.step);
+                entry.put("unit", o.unit);
+            }
+            result.add(entry);
+        }
+        return result;
+    }
+
+    /** The overlay menu's look and its handle's first place, for OverlayMenu: the launcher's theme colours panel, list,
+     *  accent, text and muted (Integer) and its titleFont (Typeface), handleSide ("right" or "left"), handleHeight and handleOpacity
+     *  (Integer, percent). */
+    public Map<String, Object> overlayStyle() {
+        Map<String, Object> style = new HashMap<>();
+        /* The panel is over a bright game, not the launcher's dark backdrop: nearly opaque whatever the card's alpha. */
+        style.put("panel", 0xF0000000 | (0xFFFFFF & themeColour("card", 0xFF181B22)));
+        style.put("list", 0xFF000000 | themeColour("cell", 0xFF262A33));
+        style.put("accent", themeColour("accent", 0xFFE8742A));
+        style.put("text", themeColour("text", 0xFFF2F4F7));
+        style.put("muted", themeColour("muted", 0xFFA7AFBC));
+        style.put("titleFont", Ui.font(spec.theme.optString("titleFont", "sans-serif-medium")));
+        style.put("handleSide", spec.overlaySide);
+        style.put("handleHeight", spec.overlayHeight);
+        style.put("handleOpacity", spec.overlayOpacity);
+        return style;
+    }
+
+    private int themeColour(String key, int fallback) { return Ui.parse(spec.theme.optString(key, ""), fallback); }
+
+    /** port.json's "overlay" decides; without it the Controls page, the frame rate limit and the FPS counter are in.
+     *  A text option needs a keyboard and stays in the launcher. */
+    static boolean inOverlay(Spec.Option o) {
+        if ("text".equals(o.type)) return false;
+        if (o.overlay != null) return o.overlay;
+        return "controls".equals(o.page) || performance(o);
+    }
+
+    private static boolean performance(Spec.Option o) { return "fps_limit".equals(o.key) || "fps_counter".equals(o.key); }
+
+    /** Keeps an option's value as the launcher would, for the next start and the launcher's pages, and in
+     *  PORT_OPTION_<KEY> of this process. False for an unknown option, a value it does not offer, or a failed write. */
+    public boolean setOption(String key, String value) {
+        for (Spec.Option o : spec.options(distribution.id)) {
+            if (!o.key.equals(key)) continue;
+            if (!accepts(o, value) || !State.put(activity, State.CHOICES, "option." + key, value)) return false;
+            set("PORT_OPTION_" + key.toUpperCase(Locale.ROOT), value);
+            return true;
+        }
+        return false;
+    }
+
+    static boolean accepts(Spec.Option o, String value) {
+        if (value == null) return false;
+        if ("bool".equals(o.type)) return "0".equals(value) || "1".equals(value);
+        if ("choice".equals(o.type)) return o.choices.contains(value);
+        if (!"range".equals(o.type)) return true;
+        try {
+            int number = Integer.parseInt(value);
+            return number >= o.min && number <= o.max && (number - o.min) % o.step == 0;
+        } catch (NumberFormatException e) {
+            return false;
+        }
     }
 
     static String option(Context context, Spec.Option option) {

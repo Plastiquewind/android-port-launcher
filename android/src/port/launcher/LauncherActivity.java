@@ -76,9 +76,9 @@ public final class LauncherActivity extends Activity {
     /* Pages (the sidebar's list, one shown at a time): game, display & graphics, controls, diagnostics, about.
        Each option goes on the page port.json names (Spec.Option.page); the sidebar keeps Play (or Return) at its
        foot. */
-    private static final String[] PAGES = {"game", "display", "controls", "diagnostics", "about"};
+    static final String[] PAGES = {"game", "display", "controls", "diagnostics", "about"};
     private static final int PAGE_DIAGNOSTICS = 3;
-    private static final int[] PAGE_TITLES = {Texts.PAGE_GAME, Texts.PAGE_DISPLAY, Texts.PAGE_CONTROLS, Texts.PAGE_DIAGNOSTICS,
+    static final int[] PAGE_TITLES = {Texts.PAGE_GAME, Texts.PAGE_DISPLAY, Texts.PAGE_CONTROLS, Texts.PAGE_DIAGNOSTICS,
         Texts.PAGE_ABOUT};
     private final LinearLayout[] pages = new LinearLayout[PAGES.length], optionPages = new LinearLayout[PAGES.length];
     private LinearLayout nav, playBox;

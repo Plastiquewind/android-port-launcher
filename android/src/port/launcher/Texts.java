@@ -41,9 +41,10 @@ final class Texts {
         TEX_DXT_YES = 165, TEX_DXT_NO = 166, TEX_DXT_UNKNOWN = 167,
         TEX_ORIGINALS = 168, TEX_STATUS = 169, TEX_CHECK_FAILED = 170, COPY_DIAGNOSTICS = 171, DIAGNOSTICS_COPIED = 172, E_CLIPBOARD = 173, RETRY_CHECK = 174, OTHER_ARCHIVE = 175, RECOMMENDED = 176,
         PAGE_GAME = 177, PAGE_DISPLAY = 178, PAGE_CONTROLS = 179, PAGE_DIAGNOSTICS = 180, PAGE_ABOUT = 181,
-        GPU_TITLE = 182, GPU_UNSUPPORTED = 183, UNDERSTAND = 184;
+        GPU_TITLE = 182, GPU_UNSUPPORTED = 183, UNDERSTAND = 184,
+        SECTION_PERFORMANCE = 185;
     /** The last id: the table has one row per id (the selfcheck verifies it). */
-    static final int LAST = UNDERSTAND;
+    static final int LAST = SECTION_PERFORMANCE;
 
     private static final String[][] TEXTS = {
         {"Play", "Играть", "Spielen", "Graj"},
@@ -359,6 +360,7 @@ final class Texts {
          "GPU tego urządzenia (%s) nie jest układem Adreno. Ten port jest tworzony i testowany tylko na układach Adreno. "
             + "Może tu działać, ale problemy na innych GPU nie są badane ani naprawiane, a zgłoszenia błędów z nich są zamykane."},
         {"I understand", "Понятно", "Verstanden", "Rozumiem"},
+        {"Performance", "Производительность", "Leistung", "Wydajność"},
     };
 
     private static int column = -1;

@@ -38,6 +38,7 @@ public final class LauncherSelfcheck {
         versions();
         launches(new File(fixtures, "state"));
         memoryDefaults();
+        overlay();
         probe();
         gpuSupport();
         List<Spec.Distribution> dists = Collections.singletonList(mainGame());
@@ -85,6 +86,32 @@ public final class LauncherSelfcheck {
         check(Launch.fitsScreen(1.8, 1080, 2340), "a 19.5:9 portrait size fits a 1.8 screen aspect");
         check(Launch.fitsScreen(0, 1024, 768), "no screen aspect: every screen fits");
         check(Launch.fitsScreen(1.8, 0, 0), "an unknown screen size shows the option");
+    }
+
+    /** The overlay menu: which options it lists, and which values it may store. */
+    static void overlay() {
+        Spec.Option o = new Spec.Option();
+        o.key = "stick_size"; o.type = "range"; o.page = "controls"; o.min = 10; o.max = 100; o.step = 5;
+        check(Launch.inOverlay(o), "a Controls option is in the overlay menu");
+        check(Launch.accepts(o, "10") && Launch.accepts(o, "55") && Launch.accepts(o, "100"), "a range takes its steps");
+        check(!Launch.accepts(o, "5") && !Launch.accepts(o, "105") && !Launch.accepts(o, "12") && !Launch.accepts(o, "x")
+            && !Launch.accepts(o, "") && !Launch.accepts(o, null), "a range refuses anything else");
+        o.overlay = false;
+        check(!Launch.inOverlay(o), "\"overlay\": false leaves a Controls option out");
+        o = new Spec.Option();
+        o.key = "shadows"; o.type = "choice"; o.page = "display"; o.choices.add("low"); o.choices.add("high");
+        check(!Launch.inOverlay(o), "a Display option stays out by default");
+        o.overlay = true;
+        check(Launch.inOverlay(o), "\"overlay\": true puts it in");
+        check(Launch.accepts(o, "high") && !Launch.accepts(o, "medium"), "a choice takes only what it offers");
+        o = new Spec.Option();
+        o.key = "fps_limit"; o.type = "choice"; o.page = "display";
+        check(Launch.inOverlay(o), "the frame rate limit is in");
+        o.type = "text"; o.overlay = true;
+        check(!Launch.inOverlay(o), "a text option never is");
+        o = new Spec.Option();
+        o.key = "rumble"; o.type = "bool"; o.page = "controls";
+        check(Launch.accepts(o, "1") && Launch.accepts(o, "0") && !Launch.accepts(o, "true"), "a switch takes 1 and 0");
     }
 
     /** The player's own Turnip driver: packages with and without meta.json, a bare library, refusals. */
