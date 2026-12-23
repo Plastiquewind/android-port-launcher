@@ -185,7 +185,8 @@ if (launch != null && launch.overlayMenu()) {
   key, which then no longer reaches the game as Escape; the pad's START, or an Escape key, still pauses. A short press
   of Select reaches the game when it lifts, through `gameKey`.
 - The player moves the handle (press and hold, or the menu's own entries), since a phone's edge panel may sit on the
-  same spot. The menu keeps its place in the app's preferences.
+  same spot. The menu's "Show handle" switch hides it altogether; Back and Select still open the menu. The menu keeps
+  all of this in the app's preferences.
 - `port.json` decides what the menu may list, in which order and words, and how it looks. Options stand under the
   title of their launcher page, `fps_limit` and `fps_counter` under "Performance"; the port's own entries take a heading with `MenuOption.in("My section")`. The code answers one question:
   `live`, whether `apply` changes an option in the running game. The menu leaves out the others.
