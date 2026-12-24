@@ -52,7 +52,11 @@ final class Spec {
         List<String> libraries = new ArrayList<>();
         Object description;
 
-        boolean vulkanKind() { return "vulkan".equals(kind) || "turnip".equals(kind); }
+        boolean vulkanKind() { return "vulkan".equals(kind) || "turnip".equals(kind) || panvk(); }
+        /** DXVK on the PanVK driver the player brings, for Mali GPUs: an experiment, never picked by itself. */
+        boolean panvk() { return "panvk".equals(kind); }
+        /** The driver check's part that decides the mode (Probe's report prefixes). */
+        String probe() { return "turnip".equals(kind) || panvk() ? kind : "stock"; }
     }
 
     /** A license text the APK carries (an asset file), with the name the player reads. */

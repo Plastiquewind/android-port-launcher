@@ -1,6 +1,6 @@
 /* The launcher's Vulkan driver check, libportprobe.so: Probe.java calls it in the short-lived
  * process :probe, once for the system Vulkan driver and, on Qualcomm GPUs, once for the port's
- * Turnip through adrenotools, so a driver that crashes takes only that process down. It creates a
+ * Turnip through adrenotools (on Mali GPUs for the player's PanVK), so a driver that crashes takes only that process down. It creates a
  * Vulkan instance, reads the first GPU and reports what DXVK would refuse (vulkan_requirements.h)
  * as key=value lines that Renderers.java turns into the launcher's reasons. No device, surface or
  * swapchain is created. The Java class comes from PORT_PROBE_CLASS (tools/launcher.py passes the
@@ -47,8 +47,9 @@ static int port_has(const VkExtensionProperties *list, uint32_t count, const cha
     return 0;
 }
 
-static void port_probe(PFN_vkGetInstanceProcAddr gipa, const char *prefix, int turnip, port_report *r)
+static void port_probe(PFN_vkGetInstanceProcAddr gipa, const char *prefix, port_report *r)
 {
+    int turnip = !strcmp(prefix, "turnip"), panvk = !strcmp(prefix, "panvk");
     PFN_vkEnumerateInstanceVersion instance_version =
         (PFN_vkEnumerateInstanceVersion)gipa(NULL, "vkEnumerateInstanceVersion");
     PFN_vkEnumerateInstanceExtensionProperties instance_extensions =
@@ -190,6 +191,11 @@ static void port_probe(PFN_vkGetInstanceProcAddr gipa, const char *prefix, int t
         size_t used = strlen(missing);
         snprintf(missing + used, sizeof missing - used, "%snotTurnip", gaps++ ? "," : "");
     }
+    /* Mesa PanVK, not Arm's own driver (they share the vendor id). */
+    if (panvk && !(p.vendorID == 0x13B5 && driver_id == VK_DRIVER_ID_MESA_PANVK)) {
+        size_t used = strlen(missing);
+        snprintf(missing + used, sizeof missing - used, "%snotPanvk", gaps++ ? "," : "");
+    }
     port_line(r, prefix, "status", gaps ? "missing" : "ok");
     port_line(r, prefix, "device", p.deviceName);
     snprintf(text, sizeof text, "%04x", p.vendorID);
@@ -237,8 +243,9 @@ static PFN_vkGetInstanceProcAddr port_open_turnip(const char *directory, const c
     return get;
 }
 
-/* driver null: the system driver (libvulkan.so); else the Turnip library of that name, or at that full path. */
-static jstring JNICALL port_native_probe(JNIEnv *env, jclass cls, jstring directory, jstring driver)
+/* driver null: the system driver (libvulkan.so); else the Turnip library of that name, or at that full path.
+ * kind: "stock", "turnip" or "panvk", the report's prefix and the driver it has to be. */
+static jstring JNICALL port_native_probe(JNIEnv *env, jclass cls, jstring directory, jstring driver, jstring kind)
 {
     (void)cls;
     port_report report = { calloc(1, 8192), 8192, 0 };
@@ -248,18 +255,21 @@ static jstring JNICALL port_native_probe(JNIEnv *env, jclass cls, jstring direct
     if (!name) {
         void *vulkan = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
         PFN_vkGetInstanceProcAddr gipa = vulkan ? (PFN_vkGetInstanceProcAddr)dlsym(vulkan, "vkGetInstanceProcAddr") : NULL;
-        if (gipa) port_probe(gipa, "stock", 0, &report);
+        if (gipa) port_probe(gipa, "stock", &report);
         else {
             port_line(&report, "stock", "status", "error");
             port_line(&report, "stock", "error", "no system Vulkan loader");
         }
     } else {
         char error[512] = "";
+        const char *wanted = kind ? (*env)->GetStringUTFChars(env, kind, NULL) : NULL;
+        const char *prefix = wanted && !strcmp(wanted, "panvk") ? "panvk" : "turnip";
+        if (wanted) (*env)->ReleaseStringUTFChars(env, kind, wanted);
         PFN_vkGetInstanceProcAddr gipa = port_open_turnip(dir, name, error, sizeof error);
-        if (gipa) port_probe(gipa, "turnip", 1, &report);
+        if (gipa) port_probe(gipa, prefix, &report);
         else {
-            port_line(&report, "turnip", "status", "error");
-            port_line(&report, "turnip", "error", error);
+            port_line(&report, prefix, "status", "error");
+            port_line(&report, prefix, "error", error);
         }
     }
     if (dir) (*env)->ReleaseStringUTFChars(env, directory, dir);
@@ -278,7 +288,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
     jclass cls = (*env)->FindClass(env, PORT_PROBE_CLASS);
     if (!cls) return JNI_ERR;
     static const JNINativeMethod methods[] = {
-        { "nativeProbe", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", (void *)port_native_probe },
+        { "nativeProbe", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", (void *)port_native_probe },
     };
     if ((*env)->RegisterNatives(env, cls, methods, 1) != JNI_OK) return JNI_ERR;
     return JNI_VERSION_1_6;

@@ -86,7 +86,7 @@ class TextureBackend {static final int ASTC=2;static class Scan {int converted;S
 class State {static final String CHOICES="choices";static int writes;static final Properties values=new Properties();interface Change{void apply(Properties p);}static boolean update(Object c,String f,Change change){++writes;change.apply(values);return true;}}
 class Pickers {static final int FOLDER=1,ZIP=2;}
 class Spec {
-    static class Mode {String kind="gles";boolean vulkanKind(){return !kind.equals("gles");}}
+    static class Mode {String kind="gles";boolean vulkanKind(){return !kind.equals("gles");}String probe(){return kind.equals("turnip")||kind.equals("panvk")?kind:"stock";}}
     static class Distribution {List<String> renderers=new ArrayList<>(Arrays.asList("selected"));}
     final String defaultMode="selected";boolean updates=true;File storageRoot(){return new File(".");}
     final Mode selected=new Mode();Mode mode(String id){return id==null?null:selected;}
@@ -144,7 +144,7 @@ public class GroupUiCheck extends Activity {
     static Ui.Heading header(LinearLayout holder){return (Ui.Heading)((LinearLayout)holder.getChildAt(0)).getChildAt(0);}
     void badge(String kind,boolean gles,String bc,int expected,int colour){
         spec.selected.kind=kind;gpu.s3tc=gles;Probe.result=new HashMap<>();
-        if(bc!=null)Probe.result.put((kind.equals("turnip")?"turnip":"stock")+".bc",bc);
+        if(bc!=null)Probe.result.put((kind.equals("vulkan")?"stock":kind)+".bc",bc);
         redraw(textures,Texts.TEXTURES);Ui.Heading h=header(textures);
         assert h.summary.equals(Integer.toString(expected));assert h.colour==colour;
     }
@@ -199,6 +199,7 @@ public class GroupUiCheck extends Activity {
         c.badge("vulkan",true,"101",Texts.TEX_DXT_NO,Ui.WARNING);
         c.badge("turnip",false,"111",Texts.TEX_DXT_YES,c.ui.good);
         c.badge("turnip",true,null,Texts.TEX_DXT_UNKNOWN,c.ui.muted);
+        c.badge("panvk",false,"111",Texts.TEX_DXT_YES,c.ui.good);
         GroupUiCheck errors=new GroupUiCheck();errors.deferBackground=true;
         errors.note(Texts.GAME_FILES,"first error",true);errors.note(Texts.TEXTURES,"latest error",true);
         errors.pendingWrites.get(1).run();errors.pendingWrites.get(0).run();

@@ -20,7 +20,8 @@ import java.util.zip.ZipFile;
  *  package for adrenotools (a ZIP whose meta.json names the library, as Turnip builds are published)
  *  or the library itself. It is copied into files/launcher/turnip, checked by Probe like the port's
  *  driver (the check's key includes it) and handed to the game as PORT_TURNIP_DRIVER, the library's
- *  full path, which the game gives adrenotools instead of its own driver. */
+ *  full path, which the game gives adrenotools instead of its own driver. On Mali GPUs the same store
+ *  holds the player's PanVK driver, for modes of kind panvk; those have no driver of the port's. */
 final class TurnipDriver {
     static final String KEY = "turnip.driver", TITLE = "turnip.title";
     private static final long MAX_SIZE = 256L << 20;
@@ -85,7 +86,7 @@ final class TurnipDriver {
         return uri.getLastPathSegment();
     }
 
-    /** Back to the port's own driver. */
+    /** Back to the port's own driver (on Mali: to none). */
     static void reset(Context context) {
         State.update(context, State.CHOICES, values -> {
             values.remove(KEY);

@@ -212,7 +212,12 @@ def tool_checks(folder):
     for m in turnip:
         m.pop("driver", None)
     licenses = dict(spec["app"], licenses=[{"title": "no path"}])
-    for wrong, why in ((broken, "an unknown renderer"), (dict(spec, renderers=dict(spec["renderers"], modes=turnip)), "a Turnip mode without its driver"),
+    panvk = {"id": "panvk", "kind": "panvk", "title": "DXVK (PanVK)"}
+    launcher.validate(dict(spec, renderers=dict(spec["renderers"], modes=spec["renderers"]["modes"] + [panvk])))
+    for wrong, why in ((broken, "an unknown renderer"),
+                       (dict(spec, renderers=dict(spec["renderers"], default="panvk", modes=spec["renderers"]["modes"] + [panvk])),
+                        "PanVK as the default renderer"),
+                       (dict(spec, renderers=dict(spec["renderers"], modes=turnip)), "a Turnip mode without its driver"),
                        (dict(spec, app=licenses), "a license entry without a path"),
                        (dict(spec, app=dict(spec["app"], adrenoOnly="yes")), "app.adrenoOnly that is not a boolean"),
                        (dict(spec, app=dict(spec["app"], overlayMenu="yes")), "app.overlayMenu that is neither a boolean nor an object"),

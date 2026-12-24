@@ -49,6 +49,13 @@ final class Gpu {
         return adreno != 0 || adrenoName(renderer, vendor) || qualcommSoc();
     }
 
+    /** An Arm GPU (Mali, Immortalis): the ones Mesa's PanVK drives. */
+    boolean mali() { return mali(renderer); }
+
+    static boolean mali(String renderer) {
+        return renderer != null && (renderer.contains("Mali") || renderer.contains("Immortalis"));
+    }
+
     /** A port that supports only Adreno GPUs (port.json app.adrenoOnly): whether this GPU is another one. */
     boolean unsupported() { return unsupported(renderer, vendor, qualcommSoc()); }
 

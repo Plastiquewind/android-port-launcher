@@ -38,7 +38,7 @@ TEMPLATE_PACKAGE = "port.launcher"
 PROBE_SOURCE = ROOT / "native/vulkan_probe.c"
 PROBE_LIBRARY = "libportprobe.so"
 LANGUAGES = ("en", "ru", "de", "pl")
-KINDS = ("gles", "vulkan", "turnip")
+KINDS = ("gles", "vulkan", "turnip", "panvk")
 OPTION_TYPES = ("bool", "choice", "range", "text")
 OPTION_PAGES = ("game", "display", "controls", "diagnostics")
 ANDROID = "http://schemas.android.com/apk/res/android"
@@ -125,6 +125,8 @@ def validate(spec):
             need(isinstance(mode["needsBC"], bool), f"renderer {mode.get('id')}: needsBC must be true or false")
     if modes:
         need(renderers.get("default", modes[0]) in modes, "renderers.default must be one of the modes")
+        need(all(m.get("kind") != "panvk" or m.get("id") != renderers.get("default", modes[0]) for m in renderers["modes"]),
+             "renderers.default cannot be a panvk mode: it needs a driver the player brings")
     distributions = spec.get("distributions") or []
     need(distributions, "at least one distribution is required")
     ids = set()
@@ -286,7 +288,7 @@ def expand_manifest(text, spec, package):
     process = (app.get("processes") or {}).get("launcher", ":launcher")
     where = f' android:process="{process}"' if process else ""
     probe = (app.get("processes") or {}).get("probe", ":probe")
-    vulkan = any(m.get("kind") in ("vulkan", "turnip") for m in (spec.get("renderers") or {}).get("modes", []))
+    vulkan = any(m.get("kind") in ("vulkan", "turnip", "panvk") for m in (spec.get("renderers") or {}).get("modes", []))
     changes = "orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode|density"
     # The name under the home-screen icon; without it Android shows the <application> label there too.
     icon = f' android:label="{xml_escape(app["iconLabel"], {chr(34): "&quot;"})}"' if app.get("iconLabel") else ""
@@ -398,7 +400,7 @@ def prepare(spec_path, manifest_path, out):
         raise SpecError(f"{manifest_path}: the manifest is not well-formed XML: {failure}") from failure
     manifest.write_text(expanded, encoding="utf-8", newline="\n")
     build = write_assets(spec, manifest_text, out / "assets", spec_path.parent)
-    vulkan = any(m.get("kind") in ("vulkan", "turnip") for m in (spec.get("renderers") or {}).get("modes", []))
+    vulkan = any(m.get("kind") in ("vulkan", "turnip", "panvk") for m in (spec.get("renderers") or {}).get("modes", []))
     return {"package": package, "sources": [str(p) for p in sources], "manifest": str(manifest),
             "assets": str(out / "assets"), "build": build, "probe": vulkan}
 
