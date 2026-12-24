@@ -1,6 +1,6 @@
 /* The launcher's Vulkan driver check, libportprobe.so: Probe.java calls it in the short-lived
  * process :probe, once for the system Vulkan driver and, on Qualcomm GPUs, once for the port's
- * Turnip through adrenotools (on Mali GPUs for the player's PanVK), so a driver that crashes takes only that process down. It creates a
+ * Turnip through adrenotools (on Mali GPUs for PanVK), so a driver that crashes takes only that process down. It creates a
  * Vulkan instance, reads the first GPU and reports what DXVK would refuse (vulkan_requirements.h)
  * as key=value lines that Renderers.java turns into the launcher's reasons. No device, surface or
  * swapchain is created. The Java class comes from PORT_PROBE_CLASS (tools/launcher.py passes the
@@ -264,6 +264,10 @@ static jstring JNICALL port_native_probe(JNIEnv *env, jclass cls, jstring direct
         char error[512] = "";
         const char *wanted = kind ? (*env)->GetStringUTFChars(env, kind, NULL) : NULL;
         const char *prefix = wanted && !strcmp(wanted, "panvk") ? "panvk" : "turnip";
+        if (!strcmp(prefix, "panvk")) {     /* some builds write diagnostic files into the Download folder */
+            setenv("PANVK_DISPLAY_DIAG", "0", 0);
+            setenv("PANVK_MEMTRACK", "0", 0);
+        }
         if (wanted) (*env)->ReleaseStringUTFChars(env, kind, wanted);
         PFN_vkGetInstanceProcAddr gipa = port_open_turnip(dir, name, error, sizeof error);
         if (gipa) port_probe(gipa, prefix, &report);

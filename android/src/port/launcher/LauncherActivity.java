@@ -1403,12 +1403,12 @@ public final class LauncherActivity extends Activity {
             File own = TurnipDriver.chosen(this);
             LinearLayout block = ui.setting(card, false);
             block.addView(ui.settingTitle(Texts.fmt(this, Texts.PANVK_DRIVER, own != null ? TurnipDriver.title(this)
-                : Texts.t(this, Texts.DRIVER_NONE))));
+                : Texts.t(this, Probe.panvkMode(spec).driver.isEmpty() ? Texts.DRIVER_NONE : Texts.TURNIP_BUILTIN))));
             block.addView(ui.label(Texts.t(this, Texts.PANVK_HINT)
                 + (spec.adrenoOnly ? " " + Texts.t(this, Texts.PANVK_UNSUPPORTED) : ""), 12, ui.muted));
             TextView choose = ui.button(Texts.t(this, Texts.TURNIP_CHOOSE), Ui.SECONDARY, () -> pick(Pickers.ZIP, ASK_DRIVER, null));
             if (own == null) block.addView(ui.buttons(choose));
-            else block.addView(ui.buttons(choose, ui.button(Texts.t(this, Texts.DRIVER_REMOVE), Ui.SECONDARY, this::resetDriver)));
+            else block.addView(ui.buttons(choose, ui.button(Texts.t(this, Probe.panvkMode(spec).driver.isEmpty() ? Texts.DRIVER_REMOVE : Texts.TURNIP_RESET), Ui.SECONDARY, this::resetDriver)));
         }
         /* A footnote about the device, apart from the controls above it. */
         TextView device = ui.label(Texts.fmt(this, Texts.GPU, gpu.renderer.isEmpty() ? "?" : gpu.renderer, Gpu.version(gpu.vulkan))

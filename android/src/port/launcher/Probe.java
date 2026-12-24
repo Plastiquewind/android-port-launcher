@@ -21,7 +21,7 @@ import java.util.Map;
  *  process, which unloads the drivers again. Before each driver it notes the stage, so a report still
  *  missing after TIMEOUT_MS names the driver that crashed, and that check is not repeated. The
  *  player's own Turnip driver (TurnipDriver) is checked in place of the port's, and is part of the key.
- *  On Mali GPUs with a PanVK mode the player's PanVK driver, once there is one, is checked the same way.
+ *  On Mali GPUs with a PanVK mode its driver, the player's or the port's, is checked the same way.
  *  A check whose service could not start (the system refuses to start it while the app is in the
  *  background, or it never came up) loaded no driver: nothing is kept for it, and the launcher starts
  *  it again the next time it is in the foreground.
@@ -74,11 +74,11 @@ public final class Probe extends Service {
         }
         mode = panvkMode(Spec.get(this));
         File own = TurnipDriver.chosen(this);
-        if (mode != null && own != null && vendor(parse(stock), "stock") == ARM && Renderers.libraries(this).containsAll(mode.libraries)) {
+        if (mode != null && (own != null || !mode.driver.isEmpty()) && vendor(parse(stock), "stock") == ARM && Renderers.libraries(this).containsAll(mode.libraries)) {
             write(new File(dir, PARTIAL), key + "\n" + stock + turnip);
             write(new File(dir, STAGE), key + "\npanvk\n");
             try {
-                turnip += nativeProbe(libraries, own.getAbsolutePath(), "panvk");
+                turnip += nativeProbe(libraries, own != null ? own.getAbsolutePath() : mode.driver, "panvk");
             } catch (UnsatisfiedLinkError e) {
                 turnip += "panvk.status=error\npanvk.error=" + line(e.getMessage()) + "\n";
             }

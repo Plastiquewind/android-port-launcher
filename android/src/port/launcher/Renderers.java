@@ -17,7 +17,7 @@ import java.util.Set;
  *  BC1-3 textures...). A Vulkan mode the check has not confirmed yet is "not checked": it can be
  *  chosen by hand, never automatically. A start that never reached the game's first frame is the
  *  last word: the launcher then names the renderer and offers the default one. A mode of kind panvk is
- *  listed on Mali GPUs only and needs a driver of the player's own (TurnipDriver). */
+ *  listed on Mali GPUs only; without a driver of the port's it needs the player's own (TurnipDriver). */
 final class Renderers {
     static final class Status {
         final Spec.Mode mode;
@@ -71,7 +71,7 @@ final class Renderers {
                 return new Status(mode, false, false, Texts.fmt(context, Texts.R_ADRENO, mode.adrenoMin, mode.adrenoMax, here));
             }
         } else if (mode.panvk()) {
-            if (TurnipDriver.chosen(context) == null) return new Status(mode, false, false, Texts.t(context, Texts.R_NO_DRIVER));
+            if (mode.driver.isEmpty() && TurnipDriver.chosen(context) == null) return new Status(mode, false, false, Texts.t(context, Texts.R_NO_DRIVER));
         } else {
             /* The system Vulkan driver, as the platform declares it. */
             if (gpu.vulkan == 0) return new Status(mode, false, false, Texts.t(context, Texts.R_NO_VULKAN));

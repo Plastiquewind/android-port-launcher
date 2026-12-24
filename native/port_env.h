@@ -15,7 +15,7 @@
  *   PORT_OPTION_<KEY>        an option of port.json ("1"/"0" for switches)
  *   PORT_TURNIP_DRIVER       the player's own Turnip driver (TurnipDriver.java): the library's full
  *                            path, for adrenotools in place of the port's; empty for the port's own.
- *                            With a renderer of kind panvk: the player's PanVK driver
+ *                            With a renderer of kind panvk: the player's PanVK driver, if any
  *   PORT_UPDATE_VERSION      a newer port release the launcher found (its versionName), else absent
  *   PORT_UPDATE_PAGE         its release page
  *

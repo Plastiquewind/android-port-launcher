@@ -121,12 +121,15 @@ def validate(spec):
         if mode.get("kind") == "turnip":
             need(isinstance(mode.get("driver"), str) and mode.get("driver", "").endswith(".so"),
                  f"renderer {mode.get('id')}: a turnip mode names its driver library (\"driver\": \"lib….so\")")
+        if mode.get("kind") == "panvk" and "driver" in mode:
+            need(isinstance(mode["driver"], str) and mode["driver"].endswith(".so"),
+                 f"renderer {mode.get('id')}: driver must be the name of a library")
         if "needsBC" in mode:
             need(isinstance(mode["needsBC"], bool), f"renderer {mode.get('id')}: needsBC must be true or false")
     if modes:
         need(renderers.get("default", modes[0]) in modes, "renderers.default must be one of the modes")
         need(all(m.get("kind") != "panvk" or m.get("id") != renderers.get("default", modes[0]) for m in renderers["modes"]),
-             "renderers.default cannot be a panvk mode: it needs a driver the player brings")
+             "renderers.default cannot be a panvk mode: it is an experiment")
     distributions = spec.get("distributions") or []
     need(distributions, "at least one distribution is required")
     ids = set()

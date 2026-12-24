@@ -217,6 +217,8 @@ def tool_checks(folder):
     for wrong, why in ((broken, "an unknown renderer"),
                        (dict(spec, renderers=dict(spec["renderers"], default="panvk", modes=spec["renderers"]["modes"] + [panvk])),
                         "PanVK as the default renderer"),
+                       (dict(spec, renderers=dict(spec["renderers"], modes=spec["renderers"]["modes"] + [dict(panvk, driver=5)])),
+                        "a PanVK driver that is not a library"),
                        (dict(spec, renderers=dict(spec["renderers"], modes=turnip)), "a Turnip mode without its driver"),
                        (dict(spec, app=licenses), "a license entry without a path"),
                        (dict(spec, app=dict(spec["app"], adrenoOnly="yes")), "app.adrenoOnly that is not a boolean"),

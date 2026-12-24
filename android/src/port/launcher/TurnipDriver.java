@@ -21,7 +21,7 @@ import java.util.zip.ZipFile;
  *  or the library itself. It is copied into files/launcher/turnip, checked by Probe like the port's
  *  driver (the check's key includes it) and handed to the game as PORT_TURNIP_DRIVER, the library's
  *  full path, which the game gives adrenotools instead of its own driver. On Mali GPUs the same store
- *  holds the player's PanVK driver, for modes of kind panvk; those have no driver of the port's. */
+ *  holds the player's PanVK driver, for modes of kind panvk, whether the port has a driver of its own or not. */
 final class TurnipDriver {
     static final String KEY = "turnip.driver", TITLE = "turnip.title";
     private static final long MAX_SIZE = 256L << 20;
