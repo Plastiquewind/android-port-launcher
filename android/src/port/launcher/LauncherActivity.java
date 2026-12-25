@@ -894,9 +894,10 @@ public final class LauncherActivity extends Activity {
             }));
     }
 
-    /** A port that supports only Adreno GPUs (app.adrenoOnly) on another GPU, not yet told so. */
+    /** A port that supports only Adreno GPUs (app.adrenoOnly) on another GPU, not yet told so. A PanVK
+     *  renderer in the port is its experimental support for Mali GPUs: no warning there. */
     private boolean gpuUnwarned() {
-        return spec.adrenoOnly && gpu != null && gpu.unsupported()
+        return spec.adrenoOnly && gpu != null && gpu.unsupported() && !panvk()
             && !"1".equals(State.get(this, State.CHOICES, "warned.gpu", "0"));
     }
 
@@ -1405,7 +1406,7 @@ public final class LauncherActivity extends Activity {
             block.addView(ui.settingTitle(Texts.fmt(this, Texts.PANVK_DRIVER, own != null ? TurnipDriver.title(this)
                 : Texts.t(this, Probe.panvkMode(spec).driver.isEmpty() ? Texts.DRIVER_NONE : Texts.TURNIP_BUILTIN))));
             block.addView(ui.label(Texts.t(this, Texts.PANVK_HINT)
-                + (spec.adrenoOnly ? " " + Texts.t(this, Texts.PANVK_UNSUPPORTED) : ""), 12, ui.muted));
+                + (spec.adrenoOnly ? " " + Texts.t(this, Texts.PANVK_EXPERIMENTAL) : ""), 12, ui.muted));
             TextView choose = ui.button(Texts.t(this, Texts.TURNIP_CHOOSE), Ui.SECONDARY, () -> pick(Pickers.ZIP, ASK_DRIVER, null));
             if (own == null) block.addView(ui.buttons(choose));
             else block.addView(ui.buttons(choose, ui.button(Texts.t(this, Probe.panvkMode(spec).driver.isEmpty() ? Texts.DRIVER_REMOVE : Texts.TURNIP_RESET), Ui.SECONDARY, this::resetDriver)));
@@ -1417,7 +1418,8 @@ public final class LauncherActivity extends Activity {
         card.addView(device);
     }
 
-    /** Whether the player's own driver is a PanVK one here: a Mali GPU and a renderer that takes it. */
+    /** Whether PanVK is for this device: a Mali GPU and a PanVK renderer in the selected distribution. The
+     *  player's own driver is then a PanVK one. */
     private boolean panvk() {
         Spec.Mode mode = Probe.panvkMode(spec);
         return mode != null && selected.renderers.contains(mode.id) && gpu != null && gpu.mali();
@@ -1848,7 +1850,7 @@ public final class LauncherActivity extends Activity {
     private void copyDiagnostics() {
         String gpuText = gpu == null ? "not checked" : gpu.renderer + " (" + gpu.vendor + ")"
             + "; GLES DXT=" + (gpu.probed ? Boolean.toString(gpu.s3tc) : "unknown") + "; Vulkan=" + Gpu.version(gpu.vulkan)
-            + Diagnostics.gpuSupport(spec.adrenoOnly, gpu.unsupported());
+            + Diagnostics.gpuSupport(spec.adrenoOnly, gpu.unsupported(), panvk());
         String mode = effectiveRenderer(selected);
         boolean current = textureScan != null && textureSourceKey().equals(textureSource);
         String textureText = Diagnostics.textures(!spec.textureBackend.isEmpty(), gpu != null,

@@ -293,9 +293,12 @@ public final class LauncherSelfcheck {
         check(!Gpu.unsupported("Some future name", "Unknown", true), "a Qualcomm SoC is supported whatever its GPU name");
         check(!Gpu.unsupported("", "", false), "a probe that named no GPU is not unsupported");
         check(!Gpu.unsupported(null, null, false), "no probe result is not unsupported");
-        check(Diagnostics.gpuSupport(true, true).contains("not supported"), "the report says when the GPU is not supported");
-        check(Diagnostics.gpuSupport(false, true).isEmpty(), "a port without adrenoOnly keeps its report");
-        check(Diagnostics.gpuSupport(true, false).isEmpty(), "an Adreno GPU adds nothing to the report");
+        check(Diagnostics.gpuSupport(true, true, false).contains("not supported"), "the report says when the GPU is not supported");
+        check(Diagnostics.gpuSupport(false, true, false).isEmpty(), "a port without adrenoOnly keeps its report");
+        check(Diagnostics.gpuSupport(true, false, false).isEmpty(), "an Adreno GPU adds nothing to the report");
+        String mali = Diagnostics.gpuSupport(true, true, true);
+        check(mali.contains("experimental") && !mali.contains("not supported"), "a Mali GPU with a PanVK renderer is experimental");
+        check(Diagnostics.gpuSupport(false, true, true).isEmpty(), "a port without adrenoOnly says nothing about PanVK either");
         check(Texts.fmt(null, Texts.GPU_UNSUPPORTED, "Mali-G78 MP14").contains("(Mali-G78 MP14)"), "the warning names the GPU");
     }
 
