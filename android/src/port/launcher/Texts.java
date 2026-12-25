@@ -42,9 +42,10 @@ final class Texts {
         TEX_ORIGINALS = 168, TEX_STATUS = 169, TEX_CHECK_FAILED = 170, COPY_DIAGNOSTICS = 171, DIAGNOSTICS_COPIED = 172, E_CLIPBOARD = 173, RETRY_CHECK = 174, OTHER_ARCHIVE = 175, RECOMMENDED = 176,
         PAGE_GAME = 177, PAGE_DISPLAY = 178, PAGE_CONTROLS = 179, PAGE_DIAGNOSTICS = 180, PAGE_ABOUT = 181,
         GPU_TITLE = 182, GPU_UNSUPPORTED = 183, UNDERSTAND = 184,
-        SECTION_PERFORMANCE = 185;
+        SECTION_PERFORMANCE = 185, PANVK_DRIVER = 186, DRIVER_NONE = 187, PANVK_HINT = 188, PANVK_EXPERIMENTAL = 189,
+        DRIVER_REMOVE = 190, E_PANVK = 191, R_NO_DRIVER = 192, R_NOT_PANVK = 193, USE_RENDERER = 194;
     /** The last id: the table has one row per id (the selfcheck verifies it). */
-    static final int LAST = SECTION_PERFORMANCE;
+    static final int LAST = USE_RENDERER;
 
     private static final String[][] TEXTS = {
         {"Play", "Играть", "Spielen", "Graj"},
@@ -361,6 +362,20 @@ final class Texts {
             + "Może tu działać, ale problemy na innych GPU nie są badane ani naprawiane, a zgłoszenia błędów z nich są zamykane."},
         {"I understand", "Понятно", "Verstanden", "Rozumiem"},
         {"Performance", "Производительность", "Leistung", "Wydajność"},
+        {"PanVK driver: %s", "Драйвер PanVK: %s", "PanVK-Treiber: %s", "Sterownik PanVK: %s"},
+        {"none", "нет", "keiner", "brak"},
+        {"A PanVK driver package for Mali (a ZIP with meta.json) or its .so library. The driver check runs again for it.",
+         "Пакет драйвера PanVK для Mali (ZIP с meta.json) или его библиотека .so. Проверка драйвера пройдёт для него заново.",
+         "Ein PanVK-Treiberpaket für Mali (ein ZIP mit meta.json) oder seine .so-Bibliothek. Die Treiberprüfung läuft dafür erneut.",
+         "Pakiet sterownika PanVK dla Mali (ZIP z meta.json) albo jego biblioteka .so. Sprawdzenie sterownika odbędzie się dla niego ponownie."},
+        {"Support for Mali GPUs is experimental.", "Поддержка видеочипов Mali экспериментальная.",
+         "Die Unterstützung für Mali-GPUs ist experimentell.", "Obsługa układów graficznych Mali jest eksperymentalna."},
+        {"Remove the driver", "Убрать драйвер", "Treiber entfernen", "Usuń sterownik"},
+        {"This is no PanVK driver: %s", "Это не драйвер PanVK: %s", "Das ist kein PanVK-Treiber: %s", "To nie jest sterownik PanVK: %s"},
+        {"choose a PanVK driver below", "выберите драйвер PanVK ниже", "wählen Sie unten einen PanVK-Treiber", "wybierz sterownik PanVK poniżej"},
+        {"the chosen file is not a PanVK driver for Mali", "выбранный файл — не драйвер PanVK для Mali",
+         "die gewählte Datei ist kein PanVK-Treiber für Mali", "wybrany plik nie jest sterownikiem PanVK dla Mali"},
+        {"Use %s", "Включить %s", "%s verwenden", "Użyj %s"},
     };
 
     private static int column = -1;

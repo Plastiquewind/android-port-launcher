@@ -535,7 +535,7 @@ public final class LauncherActivity extends Activity {
         Spec.Mode mode = spec.mode(effectiveRenderer(selected));
         if (mode != null && mode.vulkanKind()) {
             Map<String, String> report = Probe.report(this);
-            String bc = report == null ? null : report.get(("turnip".equals(mode.kind) ? "turnip" : "stock") + ".bc");
+            String bc = report == null ? null : report.get(mode.probe() + ".bc");
             return bc == null ? null : "111".equals(bc);
         }
         return gpu.probed ? gpu.s3tc : null;
@@ -798,11 +798,18 @@ public final class LauncherActivity extends Activity {
             } else if (failed != null) {
                 String exit = Launch.lastExit(this, d);
                 String because = exit != null ? Texts.fmt(this, Texts.LAST_EXIT, exit) : "";
-                Spec.Mode mode = spec.mode(failed), fallback = spec.mode(spec.defaultMode);
+                Spec.Mode mode = spec.mode(failed), fallback = spec.mode(gpu == null ? spec.defaultMode
+                    : Renderers.fallback(spec.defaultMode, Renderers.evaluate(this, spec, d, gpu, convertedTextures())));
                 card.addView(ui.label(failed.isEmpty() || failed.equals(spec.defaultMode)
                     ? Texts.fmt(this, Texts.N_FAILED_DEFAULT, because)
                     : Texts.fmt(this, Texts.N_FAILED, mode != null ? mode.title : failed, because,
                         fallback != null ? fallback.title : spec.defaultMode), 13, ui.error));
+                /* An experiment that failed: one tap leads back. */
+                if (idle && d == selected && mode != null && mode.panvk() && fallback != null && mode.id.equals(effectiveRenderer(d)))
+                    card.addView(ui.buttons(ui.button(Texts.fmt(this, Texts.USE_RENDERER, fallback.title), Ui.SECONDARY, () -> {
+                        Renderers.choose(this, d, hooks, fallback.id);
+                        refresh(Texts.RENDERER, Texts.TEXTURES, Texts.PLAY);
+                    })));
             }
             if (d == selected) {
                 /* Play (or Return) of the chosen game: at the sidebar's foot, on every page. */
@@ -887,9 +894,10 @@ public final class LauncherActivity extends Activity {
             }));
     }
 
-    /** A port that supports only Adreno GPUs (app.adrenoOnly) on another GPU, not yet told so. */
+    /** A port that supports only Adreno GPUs (app.adrenoOnly) on another GPU, not yet told so. A PanVK
+     *  renderer in the port is its experimental support for Mali GPUs: no warning there. */
     private boolean gpuUnwarned() {
-        return spec.adrenoOnly && gpu != null && gpu.unsupported()
+        return spec.adrenoOnly && gpu != null && gpu.unsupported() && !panvk()
             && !"1".equals(State.get(this, State.CHOICES, "warned.gpu", "0"));
     }
 
@@ -1374,7 +1382,7 @@ public final class LauncherActivity extends Activity {
         }
         String effective = Renderers.effective(spec.defaultMode, statuses, chosen, explicit != null);
         Renderers.Status current = Renderers.status(statuses, chosen);
-        Spec.Mode used = spec.mode(effective), fallback = spec.mode(spec.defaultMode);
+        Spec.Mode used = spec.mode(effective), fallback = spec.mode(Renderers.fallback(spec.defaultMode, statuses));
         if (!effective.equals(chosen) && current != null) {
             card.addView(ui.label(Texts.fmt(this, Texts.N_FALLBACK, current.mode.title, current.reason, used != null ? used.title : effective), 13, ui.error));
         } else if (current != null && !current.verified && fallback != null && !fallback.id.equals(chosen)) {
@@ -1392,6 +1400,17 @@ public final class LauncherActivity extends Activity {
             if (own == null) block.addView(ui.buttons(choose));
             else block.addView(ui.buttons(choose, ui.button(Texts.t(this, Texts.TURNIP_RESET), Ui.SECONDARY, this::resetDriver)));
         }
+        if (panvk()) {
+            File own = TurnipDriver.chosen(this);
+            LinearLayout block = ui.setting(card, false);
+            block.addView(ui.settingTitle(Texts.fmt(this, Texts.PANVK_DRIVER, own != null ? TurnipDriver.title(this)
+                : Texts.t(this, Probe.panvkMode(spec).driver.isEmpty() ? Texts.DRIVER_NONE : Texts.TURNIP_BUILTIN))));
+            block.addView(ui.label(Texts.t(this, Texts.PANVK_HINT)
+                + (spec.adrenoOnly ? " " + Texts.t(this, Texts.PANVK_EXPERIMENTAL) : ""), 12, ui.muted));
+            TextView choose = ui.button(Texts.t(this, Texts.TURNIP_CHOOSE), Ui.SECONDARY, () -> pick(Pickers.ZIP, ASK_DRIVER, null));
+            if (own == null) block.addView(ui.buttons(choose));
+            else block.addView(ui.buttons(choose, ui.button(Texts.t(this, Probe.panvkMode(spec).driver.isEmpty() ? Texts.DRIVER_REMOVE : Texts.TURNIP_RESET), Ui.SECONDARY, this::resetDriver)));
+        }
         /* A footnote about the device, apart from the controls above it. */
         TextView device = ui.label(Texts.fmt(this, Texts.GPU, gpu.renderer.isEmpty() ? "?" : gpu.renderer, Gpu.version(gpu.vulkan))
             + "\n" + Texts.t(this, Texts.N_APPLIES), 12, ui.muted);
@@ -1399,16 +1418,23 @@ public final class LauncherActivity extends Activity {
         card.addView(device);
     }
 
-    /** The player's own Turnip driver from a picked package or library; the driver check runs for it. */
+    /** Whether PanVK is for this device: a Mali GPU and a PanVK renderer in the selected distribution. The
+     *  player's own driver is then a PanVK one. */
+    private boolean panvk() {
+        Spec.Mode mode = Probe.panvkMode(spec);
+        return mode != null && selected.renderers.contains(mode.id) && gpu != null && gpu.mali();
+    }
+
+    /** The player's own driver (Turnip, or PanVK on Mali) from a picked package or library; the driver check runs for it. */
     private void importDriver(Uri uri, File file) {
         setBusy(Texts.RENDERER, Texts.t(this, Texts.TURNIP_COPYING));
         background(() -> TurnipDriver.install(this, uri, file), title -> {
             setBusy(null);
-            note(Texts.RENDERER, Texts.fmt(this, Texts.TURNIP_DRIVER, title), false);
+            note(Texts.RENDERER, Texts.fmt(this, panvk() ? Texts.PANVK_DRIVER : Texts.TURNIP_DRIVER, title), false);
             driverChanged();
         }, problem -> {
             setBusy(null);
-            note(Texts.RENDERER, Texts.fmt(this, Texts.E_TURNIP, String.valueOf(problem.getMessage())), true);
+            note(Texts.RENDERER, Texts.fmt(this, panvk() ? Texts.E_PANVK : Texts.E_TURNIP, String.valueOf(problem.getMessage())), true);
         });
     }
 
@@ -1824,7 +1850,7 @@ public final class LauncherActivity extends Activity {
     private void copyDiagnostics() {
         String gpuText = gpu == null ? "not checked" : gpu.renderer + " (" + gpu.vendor + ")"
             + "; GLES DXT=" + (gpu.probed ? Boolean.toString(gpu.s3tc) : "unknown") + "; Vulkan=" + Gpu.version(gpu.vulkan)
-            + Diagnostics.gpuSupport(spec.adrenoOnly, gpu.unsupported());
+            + Diagnostics.gpuSupport(spec.adrenoOnly, gpu.unsupported(), panvk());
         String mode = effectiveRenderer(selected);
         boolean current = textureScan != null && textureSourceKey().equals(textureSource);
         String textureText = Diagnostics.textures(!spec.textureBackend.isEmpty(), gpu != null,

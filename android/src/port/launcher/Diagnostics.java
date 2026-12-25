@@ -23,9 +23,11 @@ final class Diagnostics {
             + "\nInput devices:" + inputDevices();
     }
 
-    /** The end of the GPU line: in a port that supports only Adreno GPUs, says when this GPU is another one. */
-    static String gpuSupport(boolean adrenoOnly, boolean unsupported) {
-        return adrenoOnly && unsupported ? "; not supported by this port (only Adreno)" : "";
+    /** The end of the GPU line: in a port that supports only Adreno GPUs, says when this GPU is another one,
+     *  or a Mali one that the port offers a PanVK renderer for (experimental). */
+    static String gpuSupport(boolean adrenoOnly, boolean unsupported, boolean experimental) {
+        if (!adrenoOnly || !unsupported) return "";
+        return experimental ? "; experimental support in this port" : "; not supported by this port (only Adreno)";
     }
 
     /** The texture line of the report, in English like the rest of it. The launcher's own status line says

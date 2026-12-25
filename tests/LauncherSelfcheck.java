@@ -293,9 +293,12 @@ public final class LauncherSelfcheck {
         check(!Gpu.unsupported("Some future name", "Unknown", true), "a Qualcomm SoC is supported whatever its GPU name");
         check(!Gpu.unsupported("", "", false), "a probe that named no GPU is not unsupported");
         check(!Gpu.unsupported(null, null, false), "no probe result is not unsupported");
-        check(Diagnostics.gpuSupport(true, true).contains("not supported"), "the report says when the GPU is not supported");
-        check(Diagnostics.gpuSupport(false, true).isEmpty(), "a port without adrenoOnly keeps its report");
-        check(Diagnostics.gpuSupport(true, false).isEmpty(), "an Adreno GPU adds nothing to the report");
+        check(Diagnostics.gpuSupport(true, true, false).contains("not supported"), "the report says when the GPU is not supported");
+        check(Diagnostics.gpuSupport(false, true, false).isEmpty(), "a port without adrenoOnly keeps its report");
+        check(Diagnostics.gpuSupport(true, false, false).isEmpty(), "an Adreno GPU adds nothing to the report");
+        String mali = Diagnostics.gpuSupport(true, true, true);
+        check(mali.contains("experimental") && !mali.contains("not supported"), "a Mali GPU with a PanVK renderer is experimental");
+        check(Diagnostics.gpuSupport(false, true, true).isEmpty(), "a port without adrenoOnly says nothing about PanVK either");
         check(Texts.fmt(null, Texts.GPU_UNSUPPORTED, "Mali-G78 MP14").contains("(Mali-G78 MP14)"), "the warning names the GPU");
     }
 
@@ -342,6 +345,24 @@ public final class LauncherSelfcheck {
         java.util.List<Renderers.Status> refused = java.util.Arrays.asList(new Renderers.Status(gles, true, true, null),
             new Renderers.Status(dxvk, false, false, "no BC"));
         check("gles".equals(Renderers.effective("gles", refused, "dxvk", true)), "an unavailable choice falls back to the default");
+
+        /* PanVK: judged by its own part of the report, chosen by hand only. */
+        Spec.Mode panvk = mode("panvk", "panvk");
+        String stock = "stock.status=missing\nstock.vendor=13b5\nstock.missing=vulkan13\nturnip.status=skipped\n";
+        check(Renderers.judge(null, panvk, Probe.parse(stock + "panvk.status=ok\npanvk.vendor=13b5\n")).verified, "a passing PanVK check makes it verified");
+        s = Renderers.judge(null, panvk, Probe.parse(stock + "panvk.status=missing\npanvk.missing=notPanvk\n"));
+        check(!s.available && s.reason.contains("not a PanVK driver"), "another driver is refused: " + s.reason);
+        check(!Renderers.judge(null, panvk, Probe.parse(stock + "panvk.status=crash\n")).available, "a PanVK driver that crashed the check is unavailable");
+        check(Probe.driverStage("panvk"), "a timeout while PanVK loads is a crash of that driver");
+        java.util.List<Renderers.Status> arm = java.util.Arrays.asList(new Renderers.Status(turnip, false, false, "no Adreno"),
+            new Renderers.Status(panvk, true, true, null), new Renderers.Status(gles, true, true, null));
+        check("gles".equals(Renderers.effective("turnip", arm, "turnip", false)), "PanVK is never chosen automatically, wherever it is listed");
+        check("panvk".equals(Renderers.effective("turnip", arm, "panvk", true)), "the player may choose PanVK");
+        check("gles".equals(Renderers.fallback("turnip", arm)), "after a failure the launcher names a mode this GPU runs");
+        check("gles".equals(Renderers.fallback("gles", pending)) && "dxvk".equals(Renderers.fallback("dxvk", pending)),
+            "a default this device may run stays the one named");
+        check(Gpu.mali("Mali-G78") && Gpu.mali("Immortalis-G715") && !Gpu.mali("Adreno (TM) 650")
+            && !Gpu.mali("Samsung Xclipse 940") && !Gpu.mali(null), "PanVK is for Arm GPUs");
     }
 
     static void versions() {

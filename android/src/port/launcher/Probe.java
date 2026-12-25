@@ -21,21 +21,22 @@ import java.util.Map;
  *  process, which unloads the drivers again. Before each driver it notes the stage, so a report still
  *  missing after TIMEOUT_MS names the driver that crashed, and that check is not repeated. The
  *  player's own Turnip driver (TurnipDriver) is checked in place of the port's, and is part of the key.
+ *  On Mali GPUs with a PanVK mode its driver, the player's or the port's, is checked the same way.
  *  A check whose service could not start (the system refuses to start it while the app is in the
  *  background, or it never came up) loaded no driver: nothing is kept for it, and the launcher starts
  *  it again the next time it is in the foreground.
  *
  *  Report lines: stock.status=ok|missing|error|crash|skipped, stock.device,
  *  stock.vendor (hex), stock.api, stock.driver, stock.driverId (VkDriverId), stock.missing (tokens of vulkan_requirements.h),
- *  stock.error; the same with "turnip.". */
+ *  stock.error; the same with "turnip." and, for a PanVK driver that was checked, "panvk.". */
 public final class Probe extends Service {
     static final String LIBRARY = "portprobe", FILE = "lib" + LIBRARY + ".so";
     static final String REPORT = "probe.txt", PARTIAL = "probe.part", STAGE = "probe.stage";
     /** A check that has not reported by then crashed or hung in the stage it noted. */
     static final long TIMEOUT_MS = 15000;
-    static final int QUALCOMM = 0x5143;
+    static final int QUALCOMM = 0x5143, ARM = 0x13B5;
 
-    private static native String nativeProbe(String libraryDir, String driver);
+    private static native String nativeProbe(String libraryDir, String driver, String kind);
     private static boolean started;
 
     @Override public int onStartCommand(Intent intent, int flags, int id) {
@@ -56,7 +57,7 @@ public final class Probe extends Service {
         write(new File(dir, STAGE), key + "\nstock\n");
         try {
             System.loadLibrary(LIBRARY);
-            stock = nativeProbe(libraries, null);
+            stock = nativeProbe(libraries, null, "stock");
         } catch (UnsatisfiedLinkError e) {
             stock = "stock.status=error\nstock.error=" + line(e.getMessage()) + "\n";
         }
@@ -66,9 +67,20 @@ public final class Probe extends Service {
             write(new File(dir, STAGE), key + "\nturnip\n");
             File own = TurnipDriver.chosen(this);
             try {
-                turnip = nativeProbe(libraries, own != null ? own.getAbsolutePath() : mode.driver);
+                turnip = nativeProbe(libraries, own != null ? own.getAbsolutePath() : mode.driver, "turnip");
             } catch (UnsatisfiedLinkError e) {
                 turnip = "turnip.status=error\nturnip.error=" + line(e.getMessage()) + "\n";
+            }
+        }
+        mode = panvkMode(Spec.get(this));
+        File own = TurnipDriver.chosen(this);
+        if (mode != null && (own != null || !mode.driver.isEmpty()) && vendor(parse(stock), "stock") == ARM && Renderers.libraries(this).containsAll(mode.libraries)) {
+            write(new File(dir, PARTIAL), key + "\n" + stock + turnip);
+            write(new File(dir, STAGE), key + "\npanvk\n");
+            try {
+                turnip += nativeProbe(libraries, own != null ? own.getAbsolutePath() : mode.driver, "panvk");
+            } catch (UnsatisfiedLinkError e) {
+                turnip += "panvk.status=error\npanvk.error=" + line(e.getMessage()) + "\n";
             }
         }
         write(new File(dir, REPORT), key + "\n" + stock + turnip);
@@ -100,6 +112,11 @@ public final class Probe extends Service {
         return null;
     }
 
+    static Spec.Mode panvkMode(Spec spec) {
+        for (Spec.Mode m : spec.modes) if (m.panvk()) return m;
+        return null;
+    }
+
     /** This build's report on this system; a check that crashed or hung counts as done (its driver
      *  reports "crash") so that it is not repeated on every start. Null while it runs or before it. */
     static Map<String, String> report(Context context) {
@@ -125,7 +142,7 @@ public final class Probe extends Service {
         }
         String partial = read(new File(dir, PARTIAL));
         String done = partial != null && partial.startsWith(key + "\n") ? partial.substring(key.length() + 1) : "";
-        String crashed = done + ("turnip".equals(driver) ? "turnip.status=crash\n"
+        String crashed = done + (!"stock".equals(driver) ? driver + ".status=crash\n"
             : "stock.status=crash\nturnip.status=skipped\n");
         write(new File(dir, REPORT), key + "\n" + crashed);
         stage.delete();
@@ -136,7 +153,7 @@ public final class Probe extends Service {
 
     /** Whether a stage noted in STAGE is one where a driver was being loaded (a timeout there is a
      *  crash of that driver, kept as the result) rather than the service's start. */
-    static boolean driverStage(String stage) { return "stock".equals(stage) || "turnip".equals(stage); }
+    static boolean driverStage(String stage) { return "stock".equals(stage) || "turnip".equals(stage) || "panvk".equals(stage); }
 
     /** Whether a kept report is final for its build: everything but a service that could not start,
      *  which an earlier launcher recorded as a stock error with the system's refusal. */

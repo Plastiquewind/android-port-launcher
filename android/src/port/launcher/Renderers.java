@@ -16,7 +16,8 @@ import java.util.Set;
  *  Adreno GPUs only) and, for the DXVK modes, the driver check of Probe (Vulkan 1.3, robustness2,
  *  BC1-3 textures...). A Vulkan mode the check has not confirmed yet is "not checked": it can be
  *  chosen by hand, never automatically. A start that never reached the game's first frame is the
- *  last word: the launcher then names the renderer and offers the default one. */
+ *  last word: the launcher then names the renderer and offers the default one. A mode of kind panvk is
+ *  listed on Mali GPUs only; without a driver of the port's it needs the player's own (TurnipDriver). */
 final class Renderers {
     static final class Status {
         final Spec.Mode mode;
@@ -49,7 +50,7 @@ final class Renderers {
         List<Status> result = new ArrayList<>();
         for (String id : d.renderers) {
             Spec.Mode mode = spec.mode(id);
-            if (mode != null) result.add(evaluate(context, mode, gpu, present, convertedTextures, carried, report, probing));
+            if (mode != null && (!mode.panvk() || gpu.mali())) result.add(evaluate(context, mode, gpu, present, convertedTextures, carried, report, probing));
         }
         return result;
     }
@@ -69,6 +70,8 @@ final class Renderers {
                 String here = gpu.renderer.isEmpty() ? "?" : gpu.renderer;
                 return new Status(mode, false, false, Texts.fmt(context, Texts.R_ADRENO, mode.adrenoMin, mode.adrenoMax, here));
             }
+        } else if (mode.panvk()) {
+            if (mode.driver.isEmpty() && TurnipDriver.chosen(context) == null) return new Status(mode, false, false, Texts.t(context, Texts.R_NO_DRIVER));
         } else {
             /* The system Vulkan driver, as the platform declares it. */
             if (gpu.vulkan == 0) return new Status(mode, false, false, Texts.t(context, Texts.R_NO_VULKAN));
@@ -82,7 +85,7 @@ final class Renderers {
 
     /** A Vulkan mode by the driver check's report (Probe). */
     static Status judge(Context context, Spec.Mode mode, Map<String, String> report) {
-        String driver = "turnip".equals(mode.kind) ? "turnip" : "stock";
+        String driver = mode.probe();
         String status = report.getOrDefault(driver + ".status", "");
         switch (status) {
         case "ok": return new Status(mode, true, true, null);
@@ -115,6 +118,7 @@ final class Renderers {
             case "bcTextures": parts.add(Texts.t(context, Texts.R_BC)); break;
             case "swapchain": case "androidSurface": parts.add(Texts.t(context, Texts.R_PRESENT)); break;
             case "notTurnip": parts.add(Texts.t(context, Texts.R_NOT_TURNIP)); break;
+            case "notPanvk": parts.add(Texts.t(context, Texts.R_NOT_PANVK)); break;
             default: features.add(token);
             }
         }
@@ -162,8 +166,15 @@ final class Renderers {
         if (s != null && s.available && (s.verified || explicit)) return chosen;
         Status fallback = status(statuses, defaultMode);
         if (fallback != null && fallback.available && fallback.verified) return defaultMode;
-        for (Status other : statuses) if (other.available && other.verified) return other.mode.id;
+        for (Status other : statuses) if (other.available && other.verified && !other.mode.panvk()) return other.mode.id;
         return chosen;
+    }
+
+    /** The mode to name when another one failed: the port's default, or on a device that cannot run it
+     *  the one picked there by itself. */
+    static String fallback(String defaultMode, List<Status> statuses) {
+        Status s = status(statuses, defaultMode);
+        return s != null && !s.available ? effective(defaultMode, statuses, defaultMode, false) : defaultMode;
     }
 
     /** The renderer of the last start that never showed the game's first frame; null if none, or

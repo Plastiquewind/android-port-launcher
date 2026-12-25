@@ -35,14 +35,14 @@ plain strings or `{"en": …, "ru": …, "de": …, "pl": …}`.
 | `app.allFilesAccess` | The game reads files by path outside the app's folders, so the launcher asks for all-files access (default `true`) |
 | `app.localNetwork` | A LAN game: asks for `ACCESS_LOCAL_NETWORK` (Android 17) before the first start |
 | `app.autoLaunch` | The app icon starts the last game directly when its previous start of this build reached its first frame |
-| `app.adrenoOnly` | The port supports only Adreno GPUs (default `false`). On any other GPU the launcher says so once per install, in a dialog before the first start, and the diagnostic report marks the GPU as not supported; the game still starts. A GPU the launcher could not identify gets no warning |
+| `app.adrenoOnly` | The port supports only Adreno GPUs (default `false`). On any other GPU the launcher says so once per install, in a dialog before the first start, and the diagnostic report marks the GPU as not supported; the game still starts. A GPU the launcher could not identify gets no warning, nor does a Mali GPU when the distribution has a renderer of kind `panvk`: the report then says the support is experimental |
 | `app.overlayMenu` | The port has a settings menu over the running game (default `false`): `true`, or an object with the handle's first place and look, which the player can change in the menu: `handleSide` (`right` or `left`), `handleHeight` (percent from the top in steps of 5, 35) and `handleOpacity` (10 to 100 percent in steps of 5, 55). Its colours are the theme's `card`, `cell`, `accent`, `text` and `muted`; its entries are the `options[]` below. The game's activity adds it, see section 5 |
 | `app.processes.launcher`, `app.processes.probe` | Process names (defaults `:launcher`, `:probe`) |
 | `app.licenses` | Asset files and folders (ending in `/`) for the Licenses screen: a path or `{"path": …, "title": …}`; `licenses/` is always added |
 | `app.mountSidecarLimitMB` | How many MB of compressed files a stored ZIP may need unpacked beside it to be played in place (256) |
 | `theme.*` | `background` (gradient colours), `card`, `cardStroke`, `cell`, `accent`, `accentDark`, `primaryFill`, `playGlow`, `playParticles`, `playEffect`, `text`, `muted`, `error`, `good`, `titleFont` (`sans-serif-medium` by default, the UI's own family; `serif-bold`, …), `backgroundImage` (an app drawable drawn over the gradient, cropped to the window), `backgroundShade` (a colour over that image, default `#99000000`); see [PLAY_BUTTON.md](PLAY_BUTTON.md) |
 | `distributions[]` | The game's distributions, below |
-| `renderers` | `default`, and `modes[]`: `id`, `kind` (`gles`, `vulkan` or `turnip`), `title`, `description`, `vulkan` (`"1.3"`), `minSdk`, `adreno` (`[600, 799]`), `libraries` (what must be in `nativeLibraryDir`), `driver` (required for `turnip`: the driver library the probe loads through adrenotools), `needsBC` (the game needs BC1–3 textures; default `true`) |
+| `renderers` | `default`, and `modes[]`: `id`, `kind` (`gles`, `vulkan`, `turnip` or `panvk`), `title`, `description`, `vulkan` (`"1.3"`), `minSdk`, `adreno` (`[600, 799]`), `libraries` (what must be in `nativeLibraryDir`), `driver` (required for `turnip`, optional for `panvk`: the driver library the probe loads through adrenotools), `needsBC` (the game needs BC1–3 textures; default `true`) |
 | `options[]` | `key`, `type` (`bool`, `choice`, `range`, `text`), `default`, `title`, `hint`, `page` (`game`, `display`, `controls`, `diagnostics`, `about`; default `game`), `only` (distribution ids), `choices` (`value`, `title`; more than three become a list in a dialog); for `range` also `min`, `max`, `step`, `unit`; `defaultMinRamGiB` (a `bool` defaults to on only with at least this much RAM), `arm64Only`, `minScreenAspect` (shown only on a screen whose long side over short side is at least this, such as `1.8` for screens wider than 16:9; elsewhere the game gets an empty value), `shownWhen` (other `bool` or `choice` options' keys and the value, or list of values, with which this one is shown, such as `{"quality": "custom"}`; a hidden option keeps its value and the game still gets it), `overlay` (`true` or `false`: in the overlay menu or not; by default the Controls page, `fps_limit` and `fps_counter` are in; never a `text` option) |
 | `cleanup.categories[]` | `id`, `part`, `title`, `hint`, `globs` (`*`, `?`, `**`; `folder/` for a whole folder; case-insensitive) |
 | `textures.backend` | The game's class implementing `TextureBackend` (DXT to ETC2/ASTC) |
@@ -220,3 +220,14 @@ library; without it, the archive's only `.so`) or an AArch64 library itself. The
 `files/launcher/turnip/`; its name and fingerprint are part of the probe report's key, so the probe runs again
 for it. The game receives its full path as `PORT_TURNIP_DRIVER` and passes folder and name to
 `adrenotools_open_libvulkan`.
+
+### A PanVK driver on Mali GPUs
+
+A mode of kind `panvk` runs DXVK on Mesa's PanVK, for Arm Mali GPUs. Its `driver` names the library the port
+ships (android-port-native-libs, `tools/fetch_panvk.py`); without it the player has to bring one. A port opts in by
+adding the mode (`libraries`: DXVK, `libadrenotools.so` and its hooks) to `renderers.modes`
+and to a distribution's `renderers`. The launcher lists it on Mali GPUs only, shows the same **Own driver…** button
+for it, and keeps it unavailable while there is no driver of either kind. The probe checks the driver under the prefix `panvk.` and
+accepts Mesa's PanVK alone, not Arm's driver. It is an experiment: it cannot be `renderers.default` and is never
+chosen by itself, and after a start that never reached the game a button leads back to the mode that runs there.
+The player's driver arrives in `PORT_TURNIP_DRIVER` like a Turnip one; the host's name for the renderer is `dxvk-panvk`.
