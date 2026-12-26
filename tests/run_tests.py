@@ -204,6 +204,18 @@ def tool_checks(folder):
     short = Path(launcher.prepare(named, manifest, folder / "prepared-named")["manifest"]).read_text(encoding="utf-8")
     assert 'android:label="Ex &amp; &quot;Short&quot;"' in short.split("LauncherActivity", 1)[1].split(">", 1)[0], \
         "app.iconLabel names the home-screen entry"
+    names = {Path(path).name for path in result["sources"]}
+    assert result["libraries"] is None and not any(name.startswith("Steam") for name in names), \
+        "without app.steam the APK gets neither the Steam sources nor their libraries"
+    steam = folder / "steam.port.json"
+    steam.write_text(json.dumps(dict(spec, app=dict(spec["app"], steam={"appId": 480}))), encoding="utf-8")
+    opted = launcher.prepare(steam, manifest, folder / "prepared-steam")
+    assert {Path(path).name for path in opted["sources"]} - names == {
+        path.name for path in (launcher.STEAM / "src/port/launcher").glob("*.java")}, "app.steam adds the Steam sources"
+    libraries = json.loads(Path(opted["libraries"]).read_text(encoding="utf-8"))
+    for item in libraries["artifacts"]:
+        assert re.fullmatch(r"[0-9a-f]{64}", item["sha256"]) and item["size"] > 0, item["artifact"]
+        assert (launcher.STEAM / libraries["licenses"] / item["license"]).is_file(), item["license"]
     rendered = Path(result["sources"][0]).read_text(encoding="utf-8")
     assert rendered.startswith("package org.example.port.launcher;"), rendered[:60]
     assert json.loads((Path(result["assets"]) / "launcher/build.json").read_text())["versionCode"] == 30110
@@ -227,6 +239,10 @@ def tool_checks(folder):
                        (dict(spec, app=dict(spec["app"], overlayMenu={"handleHeight": 101})), "an overlay handle below the screen"),
                        (dict(spec, app=dict(spec["app"], overlayMenu={"handleOpacity": 0})), "an invisible overlay handle"),
                        (dict(spec, app=dict(spec["app"], overlayMenu={"side": "left"})), "an unknown overlay setting"),
+                       (dict(spec, app=dict(spec["app"], steam=True)), "app.steam that is not an object"),
+                       (dict(spec, app=dict(spec["app"], steam={})), "app.steam without the app id"),
+                       (dict(spec, app=dict(spec["app"], steam={"appId": "480"})), "a Steam app id that is not a number"),
+                       (dict(spec, app=dict(spec["app"], steam={"appId": 480, "key": 1})), "an unknown Steam setting"),
                        (dict(spec, options=[dict(spec["options"][0], overlay="yes")]), "overlay that is not a boolean"),
                        (dict(spec, options=[{"key": "name", "type": "text", "overlay": True}]), "a text option in the overlay")):
         try:

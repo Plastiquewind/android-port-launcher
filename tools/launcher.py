@@ -15,7 +15,8 @@ prepare writes into --out:
                               and requestLegacyExternalStorage for Android 10)
   assets/launcher/port.json   the specification the launcher reads at run time
   assets/launcher/build.json  versionName, versionCode, commit and build time
-and prints a JSON summary. A build script imports prepare() instead. Standard library only.
+and prints a JSON summary. With app.steam in port.json, src also holds the sources of android/steam, and "libraries"
+in the summary names the pinned Java libraries they need (android-port-build packages them). A build script imports prepare() instead. Standard library only.
 
 probe compiles native/vulkan_probe.c into libportprobe.so (arm64-v8a, 16 KB pages) with the Android
 NDK for the game's launcher package: the Vulkan driver check behind the DXVK renderers (Probe.java).
@@ -34,6 +35,7 @@ from xml.sax.saxutils import escape as xml_escape
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = ROOT / "android/src/port/launcher"
+STEAM = ROOT / "android/steam"   # only in the APK of a game whose port.json has app.steam
 TEMPLATE_PACKAGE = "port.launcher"
 PROBE_SOURCE = ROOT / "native/vulkan_probe.c"
 PROBE_LIBRARY = "libportprobe.so"
@@ -97,6 +99,12 @@ def validate(spec):
             opacity = overlay.get("handleOpacity", 55)
             need(type(opacity) is int and 10 <= opacity <= 100 and opacity % 5 == 0,
                  "app.overlayMenu.handleOpacity must be a percentage from 10 to 100 in steps of 5")
+    if "steam" in app:
+        steam = app["steam"]
+        need(isinstance(steam, dict), "app.steam must be an object")
+        if isinstance(steam, dict):
+            need(set(steam) <= {"appId"}, f"app.steam: unknown {', '.join(sorted(set(steam) - {'appId'}))}")
+            need(type(steam.get("appId")) is int and steam["appId"] > 0, "app.steam.appId must be the game's Steam app id")
     github = app.get("github", "")
     need(github == "" or re.fullmatch(r"[\w.-]+/[\w.-]+", github or ""), "app.github must be OWNER/NAME or empty")
     for language in app.get("languages", ["en"]):
@@ -223,12 +231,12 @@ def java_package(spec, manifest_text):
     return application + ".launcher"
 
 
-def render_sources(package, out):
-    """The base's sources with the game's package; returns the written files."""
+def render_sources(package, out, steam=False):
+    """The base's sources, with the Steam ones on request, in the game's package; returns the written files."""
     target = Path(out) / package.replace(".", "/")
     target.mkdir(parents=True, exist_ok=True)
     written = []
-    for source in sorted(SOURCES.glob("*.java")):
+    for source in sorted(SOURCES.glob("*.java")) + (sorted((STEAM / "src/port/launcher").glob("*.java")) if steam else []):
         text = source.read_text(encoding="utf-8")
         line = f"package {TEMPLATE_PACKAGE};"
         if not text.startswith(line):
@@ -394,7 +402,8 @@ def prepare(spec_path, manifest_path, out):
         if stale.exists():
             for path in sorted(stale.rglob("*"), reverse=True):
                 path.unlink() if path.is_file() else path.rmdir()
-    sources = render_sources(package, out / "src")
+    steam = "steam" in (spec.get("app") or {})
+    sources = render_sources(package, out / "src", steam)
     manifest = out / "AndroidManifest.xml"
     expanded = expand_manifest(manifest_text, spec, package)
     try:
@@ -405,7 +414,8 @@ def prepare(spec_path, manifest_path, out):
     build = write_assets(spec, manifest_text, out / "assets", spec_path.parent)
     vulkan = any(m.get("kind") in ("vulkan", "turnip", "panvk") for m in (spec.get("renderers") or {}).get("modes", []))
     return {"package": package, "sources": [str(p) for p in sources], "manifest": str(manifest),
-            "assets": str(out / "assets"), "build": build, "probe": vulkan}
+            "assets": str(out / "assets"), "build": build, "probe": vulkan,
+            "libraries": str(STEAM / "libraries.json") if steam else None}
 
 
 def main():
