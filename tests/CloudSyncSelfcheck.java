@@ -193,6 +193,14 @@ final class CloudSyncSelfcheck {
         check(a.full(cloud).outcome == CloudSync.Outcome.SAME && "p-later".equals(cloud.text("p")), "without asking again");
 
         cloud = new FakeCloud();
+        a = disagree(cloud);
+        a.save("only here", "x", T);
+        a.full(cloud);
+        cloud.failAfterSent = 0;
+        try { a.choose(cloud, true, CloudSync.Choice.STEAM); check(false, "the sending fails"); } catch (IOException expected) { }
+        check("p-pc".equals(a.read("p")) && !a.sync.status().undecided && a.sync.status().unsent, "a choice that was carried out is not asked again when only the sending fails");
+
+        cloud = new FakeCloud();
         cloud.put("p", "pc", T);
         a = new Device();
         a.save("p", "phone", T);

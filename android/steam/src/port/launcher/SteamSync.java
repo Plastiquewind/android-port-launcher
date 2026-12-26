@@ -60,6 +60,8 @@ final class SteamSync {
         /** After the end: null when Steam could not be asked, the sign-in is over or the account does not own the game. */
         CloudSync.Result result;
         boolean failed, finished;   /* UI thread */
+        /** Both sides were compared and this device is settled: what failed after that is only the sending. */
+        volatile boolean settled;
 
         private final Context context;
         private final int app;
@@ -137,6 +139,7 @@ final class SteamSync {
             pass(() -> {
                 if (gameRuns(context)) throw new IOException("the game runs");
                 step.run();
+                settled = true;
             });
         }
 

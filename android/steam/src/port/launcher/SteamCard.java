@@ -252,7 +252,7 @@ final class SteamCard extends ExtraCard {
     private void changed() {
         SteamSync.Run run = SteamSync.current();
         if (run == null || !run.finished) return;
-        unreachable = run.failed;
+        unreachable = run.failed && !run.settled;   /* else the card tells what is not sent yet */
         boolean mine = run == asked;
         asked = null;
         show();
@@ -448,8 +448,8 @@ final class SteamCard extends ExtraCard {
             quiet();
             if (!LauncherActivity.visible) { starting = null; return; }   /* the player went elsewhere */
             if (ended.result != null && ended.result.outcome != CloudSync.Outcome.SAME) { question(ended.result, true); return; }
-            if (ended.failed) unsynced();
-            if (ended.failed && choice != null) { starting = null; return; }
+            if (ended.failed && !ended.settled) unsynced();
+            if (ended.failed && !ended.settled && choice != null) { starting = null; return; }
             go();
         }
 

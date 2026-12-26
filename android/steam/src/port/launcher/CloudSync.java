@@ -262,6 +262,7 @@ final class CloudSync {
             boolean kept = State.update(state, record, values -> {
                 if (other) for (String key : values.stringPropertyNames()) if (key.startsWith(AGREED) || key.equals(STARTED)) values.remove(key);
                 values.setProperty(ACCOUNT, mark);
+                values.remove(UNDECIDED);
                 values.setProperty(NAME, accountName);
                 for (Map.Entry<String, Op> each : plan.entrySet()) {
                     String name = each.getKey();
