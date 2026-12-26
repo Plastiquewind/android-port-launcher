@@ -214,6 +214,7 @@ def tool_checks(folder):
     assert {Path(path).name for path in opted["sources"]} - names == {
         path.name for path in (launcher.STEAM / "src/port/launcher").glob("*.java")}, "app.steam adds the Steam sources"
     declared = Path(opted["manifest"]).read_text(encoding="utf-8")
+    assert "SteamSync$KeepAlive" in declared and "SteamSync" not in text, "only app.steam adds the service"
     assert "com.valvesoftware" in declared and "com.valvesoftware" not in text, "only app.steam looks for the Steam app"
     offline = folder / "offline.xml"
     offline.write_text(manifest.read_text(encoding="utf-8").replace('  <uses-permission android:name="android.permission.INTERNET" />\n', ""),
@@ -252,6 +253,8 @@ def tool_checks(folder):
                        (dict(spec, app=dict(spec["app"], steam={})), "app.steam without the app id"),
                        (dict(spec, app=dict(spec["app"], steam={"appId": "480"})), "a Steam app id that is not a number"),
                        (dict(spec, app=dict(spec["app"], steam={"appId": 480, "key": 1})), "an unknown Steam setting"),
+                       (dict(spec, app=dict(spec["app"], steam={"appId": 480, "saves": "../other"})), "a Steam save folder outside the app's"),
+                       (dict(spec, app=dict(spec["app"], steam={"appId": 480, "saves": "/sdcard"})), "an absolute Steam save folder"),
                        (dict(spec, options=[dict(spec["options"][0], overlay="yes")]), "overlay that is not a boolean"),
                        (dict(spec, options=[{"key": "name", "type": "text", "overlay": True}]), "a text option in the overlay")):
         try:

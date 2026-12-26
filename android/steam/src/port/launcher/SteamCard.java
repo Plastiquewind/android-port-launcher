@@ -5,14 +5,17 @@ import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.format.DateFormat;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -21,47 +24,69 @@ import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.RadioButton;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 import com.google.zxing.BarcodeFormat;
 import com.google.zxing.WriterException;
 import com.google.zxing.common.BitMatrix;
 import com.google.zxing.qrcode.QRCodeWriter;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Date;
+import java.util.List;
 import java.util.concurrent.TimeoutException;
+import org.json.JSONObject;
 
-/** The Steam card on the Game page and its sign-in dialog. Nothing here touches the network until the player asks for
- *  it, and whatever Steam answers, the game can be played. */
+/** The Steam card on the Game page, its dialogs, and the sync around playing. Without a sign-in nothing here touches
+ *  the network, and whatever Steam answers, the game can be played. */
 final class SteamCard extends ExtraCard {
-    private static final long APPROVAL_MS = 5 * 60_000L;
+    private static final long APPROVAL_MS = 5 * 60_000L, PLAY_WAIT_MS = 10_000L, MOMENT_MS = 400L, GAME_POLL_MS = 2000L;
     private static final String STEAM_APP = "com.valvesoftware.android.steam.community";
 
     private final Activity activity;
     private final Ui ui;
     private final int app;
+    private final String saves;    /* the save folder, in the app's folder of the shared storage */
     private final SteamAccount account;
+    private final CloudSync record;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private LinearLayout holder;
-    private Task task;             /* what runs now; the card has one at a time */
-    private boolean unreachable;   /* the last question got no answer: not kept, the next one may */
+    private final Runnable watcher = this::changed;
+    private Task task;             /* the sign-in under way */
+    private SteamSync.Run asked;   /* a sync the player waits for */
+    private Starting starting;     /* from Play to the game's start */
+    private boolean unreachable;   /* the last sync got no answer: not kept, the next one may */
     private SignInDialog dialog;
     private AlertDialog question;
 
-    SteamCard(Activity activity, Ui ui, int app) {
+    SteamCard(Activity activity, Ui ui, JSONObject steam) {
         this.activity = activity;
         this.ui = ui;
-        this.app = app;
+        app = steam.optInt("appId");
+        saves = steam.optString("saves", "userdata/SteamCloud");
         account = new SteamAccount(activity);
+        record = SteamSync.record(activity, saves);
     }
 
     @Override void attach(LinearLayout holder) {
         this.holder = holder;
+        SteamSync.watch(watcher);
         show();
     }
 
-    @Override void resume() { show(); }
+    @Override void resume() {
+        show();
+        handler.removeCallbacks(afterPlay);
+        handler.post(afterPlay);
+    }
 
     @Override void destroy() {
+        SteamSync.unwatch(watcher);
+        if (starting != null) starting.abandon();
         if (dialog != null) dialog.close();
         if (question != null) question.dismiss();
         stop();
@@ -85,16 +110,36 @@ final class SteamCard extends ExtraCard {
         } else {
             card.addView(ui.label(status.name.isEmpty() ? t(SteamTexts.SIGNED_IN_UNNAMED)
                 : SteamTexts.fmt(activity, SteamTexts.SIGNED_IN, status.name), 15, ui.text));
-            boolean asking = task != null && dialog == null, refused = Boolean.FALSE.equals(status.owns);
-            if (asking) card.addView(ui.label(t(SteamTexts.ASKING), 13, ui.muted));
-            else if (unreachable || status.owns == null) card.addView(ui.label(t(SteamTexts.UNREACHABLE), 13, Ui.WARNING));
-            else card.addView(ui.label(t(refused ? SteamTexts.NOT_OWNED : SteamTexts.OWNED), 13, refused ? ui.error : ui.good));
-            if (asking) card.addView(ui.buttons(ui.button(Texts.t(activity, Texts.STOP), Ui.SECONDARY, this::stopAsking)));
-            else {
-                TextView first = refused && !unreachable ? ui.button(t(SteamTexts.OTHER_ACCOUNT), Ui.SECONDARY, this::signIn)
-                    : ui.button(Texts.t(activity, unreachable ? Texts.TEX_RESCAN : Texts.RETRY_CHECK), Ui.SECONDARY, this::ask);
-                card.addView(ui.buttons(first, ui.button(t(SteamTexts.SIGN_OUT), Ui.QUIET, this::askSignOut)));
+            SteamSync.Run run = SteamSync.current();
+            CloudSync.Status sync = record.status();
+            String last = sync.time > 0 ? when(sync.time) : "";
+            TextView button = null;
+            int line;
+            if (run != null && !run.finished) {
+                line = SteamTexts.COMPARING;
+                button = ui.button(Texts.t(activity, Texts.STOP), Ui.SECONDARY, this::stopSync);
+            } else if (Boolean.FALSE.equals(status.owns)) {
+                line = SteamTexts.NOT_OWNED;
+                button = ui.button(t(SteamTexts.OTHER_ACCOUNT), Ui.SECONDARY, this::signIn);
+            } else if (unreachable) {
+                line = last.isEmpty() ? SteamTexts.UNREACHABLE : SteamTexts.UNREACHABLE_SINCE;
+                button = ui.button(Texts.t(activity, Texts.TEX_RESCAN), Ui.SECONDARY, this::syncNow);
+            } else if (sync.undecided) {
+                line = SteamTexts.UNDECIDED;
+                button = ui.button(t(SteamTexts.CHOOSE), Ui.SECONDARY, this::syncNow);
+            } else if (sync.unsent) {
+                line = SteamTexts.UNSENT;
+                button = ui.button(Texts.t(activity, Texts.TEX_RESCAN), Ui.SECONDARY, this::syncNow);
+            } else {
+                line = last.isEmpty() ? SteamTexts.NEVER : SteamTexts.IN_SYNC;
+                button = ui.button(t(SteamTexts.SYNC_NOW), Ui.SECONDARY, this::syncNow);
             }
+            int colour = line == SteamTexts.COMPARING || line == SteamTexts.NEVER ? ui.muted : line == SteamTexts.NOT_OWNED ? ui.error
+                : line == SteamTexts.IN_SYNC ? ui.good : Ui.WARNING;
+            card.addView(ui.label(line == SteamTexts.IN_SYNC || line == SteamTexts.UNREACHABLE_SINCE
+                ? SteamTexts.fmt(activity, line, last) : t(line), 13, colour));
+            card.addView(line == SteamTexts.COMPARING ? ui.buttons(button)
+                : ui.buttons(button, ui.button(t(SteamTexts.SIGN_OUT), Ui.QUIET, this::askSignOut)));
         }
         if (tag == null) return;
         View next = holder.findViewWithTag(tag);
@@ -167,50 +212,277 @@ final class SteamCard extends ExtraCard {
         if (running != null) running.stop();
     }
 
-    private void stopAsking() {
-        stop();
+    private void stopSync() {
+        SteamSync.Run run = SteamSync.current();
+        if (starting != null) starting.abandon();
+        if (run != null) run.stop();
         show();
     }
 
-    /** Logs on with the kept sign-in and asks for the name and the licence again. */
-    private void ask() {
-        if (task != null) return;
-        Task mine = task = new Task();
+    /* --------------------------------------------------------------- sync */
+
+    /** By the player's hand: a question that comes up is asked at once. */
+    private void syncNow() { sync(null); }
+
+    private void sync(CloudSync.Choice choice) {
+        if (task != null || SteamSync.current() != null && !SteamSync.current().finished) return;
+        if (gameRuns()) { Toast.makeText(activity, t(SteamTexts.GAME_RUNS), Toast.LENGTH_LONG).show(); return; }
         unreachable = false;
+        asked = SteamSync.start(activity, app, saves, true, choice);
         show();
-        mine.start(session -> {
-            SteamSession.Login login = account.login();
-            if (login != null) {
-                try { session.logOn(login); }
-                catch (SteamSession.RefusedException refused) {
-                    if (!refused.signInAgain()) throw refused;
-                    Work.warn("steam: " + refused.getMessage(), null);
-                    mine.keep(account::end);
-                    mine.post(this::finished);
-                    return;
-                }
-                String name = session.displayName();
-                boolean owns = session.owns(app);
-                mine.keep(() -> account.answered(name, owns));
-            }
-            mine.post(this::finished);
-        }, error -> {
-            unreachable = true;
-            finished();
-        });
     }
 
-    private void finished() {
-        task = null;
+    /** After the game: what it saved goes to Steam, also when the player leaves the launcher at once. */
+    private final Runnable afterPlay = new Runnable() {
+        @Override public void run() {
+            SteamSync.Run run = SteamSync.current();
+            SteamAccount.Status status = account.status();
+            if (!LauncherActivity.visible || starting != null || task != null || run != null && !run.finished
+                || !status.signedIn || Boolean.FALSE.equals(status.owns) || !record.played()) return;
+            /* The game opens the launcher just before its process ends. */
+            if (gameRuns()) { handler.postDelayed(this, GAME_POLL_MS); return; }
+            unreachable = false;
+            SteamSync.start(activity, app, saves, true, null);
+            show();
+        }
+    };
+
+    private boolean gameRuns() { return SteamSync.gameRuns(activity); }
+
+    private void changed() {
+        SteamSync.Run run = SteamSync.current();
+        if (run == null || !run.finished) return;
+        unreachable = run.failed;
+        boolean mine = run == asked;
+        asked = null;
         show();
+        if (starting != null) starting.finished(run);
+        else if (mine) question(run.result, false);
     }
+
+    private void question(CloudSync.Result result, boolean play) {
+        if (result == null || result.outcome == CloudSync.Outcome.SAME) return;
+        if (question != null) question.dismiss();
+        question = result.outcome == CloudSync.Outcome.CONFLICT ? new ConflictDialog(result, play).window : otherAccount(result, play);
+    }
+
+    /** What the player chose; from the card also sends, before the game only settles this device. */
+    private void chosen(CloudSync.Choice choice, boolean play) {
+        if (!play) sync(choice);
+        else if (starting != null) starting.begin(choice);
+    }
+
+    private AlertDialog otherAccount(CloudSync.Result result, boolean play) {
+        String name = account.status().name, now = name.isEmpty() ? t(SteamTexts.OTHER_UNNAMED) : name;
+        AlertDialog.Builder builder = ui.dialog().setTitle(t(SteamTexts.OTHER_TITLE))
+            .setMessage(SteamTexts.fmt(activity, SteamTexts.OTHER_WHY, result.before.isEmpty() ? t(SteamTexts.OTHER_UNNAMED) : result.before, now))
+            .setNeutralButton(t(play ? SteamTexts.PLAY_WITHOUT : SteamTexts.NOT_NOW), (d, w) -> { if (play && starting != null) starting.go(); })
+            .setPositiveButton(t(SteamTexts.THIS_DEVICE), (d, w) -> chosen(CloudSync.Choice.DEVICE, play))
+            .setOnCancelListener(d -> { if (play) starting = null; });
+        if (!result.steamEmpty) builder.setNegativeButton(SteamTexts.fmt(activity, SteamTexts.THOSE_OF, now), (d, w) -> chosen(CloudSync.Choice.STEAM, play));
+        AlertDialog shown = ui.show(builder);
+        focus(shown.getButton(AlertDialog.BUTTON_NEUTRAL));
+        return shown;
+    }
+
+    /** One choice for all files that differ, the newer side chosen first. */
+    private final class ConflictDialog {
+        final AlertDialog window;
+        private CloudSync.Choice choice;
+        private final View device, steam;
+
+        ConflictDialog(CloudSync.Result result, boolean play) {
+            boolean newer = result.device.time >= result.steam.time, same = result.device.time == result.steam.time;
+            Configuration screen = activity.getResources().getConfiguration();
+            boolean beside = screen.screenWidthDp > screen.screenHeightDp && screen.screenWidthDp >= 560;
+            LinearLayout box = new LinearLayout(activity), options = new LinearLayout(activity);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setPadding(ui.dp(24), ui.dp(12), ui.dp(24), 0);
+            box.addView(ui.label(t(SteamTexts.CONFLICT_WHY), 15, 0xDDFFFFFF));
+            options.setOrientation(beside ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+            device = option(SteamTexts.THIS_DEVICE, result.device, newer && !same, CloudSync.Choice.DEVICE);
+            steam = option(SteamTexts.TITLE, result.steam, !newer, CloudSync.Choice.STEAM);
+            LinearLayout.LayoutParams first = beside ? new LinearLayout.LayoutParams(0, -1, 1) : new LinearLayout.LayoutParams(-1, -2),
+                second = beside ? new LinearLayout.LayoutParams(0, -1, 1) : new LinearLayout.LayoutParams(-1, -2);
+            first.topMargin = second.topMargin = ui.dp(10);
+            if (beside) second.leftMargin = ui.dp(12);
+            options.addView(device, first);
+            options.addView(steam, second);
+            box.addView(options);
+            TextView note = ui.label(t(SteamTexts.CONFLICT_NOTE), 13, 0x99FFFFFF);
+            note.setPadding(0, ui.dp(10), 0, 0);
+            box.addView(note);
+            ScrollView scroll = new ScrollView(activity);
+            scroll.setFocusable(false);
+            scroll.addView(box);
+            window = ui.show(ui.dialog().setTitle(t(SteamTexts.CONFLICT)).setView(scroll)
+                .setNeutralButton(t(play ? SteamTexts.PLAY_WITHOUT : SteamTexts.LATER), (d, w) -> { if (play && starting != null) starting.go(); })
+                .setPositiveButton(t(play ? SteamTexts.USE_AND_PLAY : SteamTexts.USE), (d, w) -> chosen(choice, play))
+                .setOnCancelListener(d -> { if (play) starting = null; }));
+            window.setCanceledOnTouchOutside(false);
+            choose(newer ? CloudSync.Choice.DEVICE : CloudSync.Choice.STEAM);
+            focus(newer ? device : steam);
+        }
+
+        private View option(int title, CloudSync.Side side, boolean newer, CloudSync.Choice value) {
+            LinearLayout row = new LinearLayout(activity);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setPadding(ui.dp(14), ui.dp(10), ui.dp(14), ui.dp(10));
+            RadioButton head = new RadioButton(activity);
+            head.setText(t(title));
+            head.setTextSize(16);
+            head.setTextColor(Color.WHITE);
+            head.setButtonTintList(ColorStateList.valueOf(ui.accent));
+            head.setClickable(false);
+            head.setFocusable(false);
+            row.addView(head);
+            row.addView(ui.label(SteamTexts.fmt(activity, SteamTexts.SAVED_AT, when(side.time)), 14, 0xCCFFFFFF));
+            List<String> names = new ArrayList<>(side.names);
+            String list = String.join(", ", names.subList(0, Math.min(3, names.size()))) + (names.size() > 3 ? "…" : "");
+            row.addView(ui.label(SteamTexts.fmt(activity, SteamTexts.CHANGED_FILES, names.size(), list), 14, 0xCCFFFFFF));
+            if (newer) row.addView(ui.label(t(SteamTexts.NEWER), 13, ui.good));
+            row.setFocusable(true);
+            row.setTag(head);
+            row.setOnClickListener(v -> choose(value));
+            row.setOnFocusChangeListener((v, on) -> look(v));
+            return row;
+        }
+
+        private void choose(CloudSync.Choice value) {
+            choice = value;
+            ((RadioButton) device.getTag()).setChecked(value == CloudSync.Choice.DEVICE);
+            ((RadioButton) steam.getTag()).setChecked(value == CloudSync.Choice.STEAM);
+            look(device);
+            look(steam);
+        }
+
+        private void look(View option) {
+            GradientDrawable back = new GradientDrawable();
+            boolean on = ((RadioButton) option.getTag()).isChecked();
+            back.setColor(on ? 0xFF36404B : 0xFF383838);
+            back.setCornerRadius(ui.dp(10));
+            back.setStroke(ui.dp(option.isFocused() ? 3 : 1), option.isFocused() ? Color.WHITE : on ? ui.accent : 0xFF6B6B6B);
+            option.setBackground(back);
+        }
+    }
+
+    /* A new window can start in touch mode although the launcher is steered with a gamepad. */
+    private void focus(View view) {
+        if (!holder.isInTouchMode()) view.setFocusableInTouchMode(true);
+        view.post(view::requestFocus);
+    }
+
+    private String when(long time) {
+        Calendar then = Calendar.getInstance(), day = Calendar.getInstance();
+        then.setTimeInMillis(time);
+        String clock = DateFormat.getTimeFormat(activity).format(new Date(time));
+        for (int text : new int[] {SteamTexts.TODAY, SteamTexts.YESTERDAY}) {
+            if (then.get(Calendar.YEAR) == day.get(Calendar.YEAR) && then.get(Calendar.DAY_OF_YEAR) == day.get(Calendar.DAY_OF_YEAR))
+                return SteamTexts.fmt(activity, text, clock);
+            day.add(Calendar.DAY_OF_YEAR, -1);
+        }
+        return DateFormat.getDateFormat(activity).format(new Date(time)) + " " + clock;
+    }
+
+    /* --------------------------------------------------------------- play */
+
+    @Override boolean beforePlay(Runnable go) {
+        SteamAccount.Status status = account.status();
+        if (!status.signedIn || Boolean.FALSE.equals(status.owns)) return false;
+        if (starting != null) return true;
+        if (gameRuns()) {   /* another edition, or one on its way out: no sync beside it, but this start counts too */
+            SteamSync.Run run = SteamSync.current();
+            if (run != null) run.leave();
+            record.starting(System.currentTimeMillis());
+            return false;
+        }
+        starting = new Starting(go);
+        starting.begin(null);
+        return true;
+    }
+
+    /** From Play to the game: newer saves come first, but the game starts whatever Steam does. */
+    private final class Starting {
+        private final Runnable game;
+        private SteamSync.Run run;
+        private CloudSync.Choice choice;
+        private AlertDialog window;
+
+        private final Runnable announce = () -> {
+            ProgressBar bar = ui.progress();
+            bar.setIndeterminate(true);
+            LinearLayout box = new LinearLayout(activity);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setPadding(ui.dp(24), ui.dp(12), ui.dp(24), 0);
+            box.addView(ui.label(t(SteamTexts.COMPARING), 15, 0xDDFFFFFF));
+            box.addView(bar, new LinearLayout.LayoutParams(-1, ui.dp(12)));
+            window = ui.show(ui.dialog().setTitle(t(SteamTexts.STARTING)).setView(box)
+                .setPositiveButton(t(SteamTexts.PLAY_WITHOUT), (d, w) -> go()).setOnCancelListener(d -> abandon()));
+            window.setCanceledOnTouchOutside(false);
+            focus(window.getButton(AlertDialog.BUTTON_POSITIVE));
+        };
+        private final Runnable late = () -> { unsynced(); go(); };
+
+        Starting(Runnable game) { this.game = game; }
+
+        void begin(CloudSync.Choice choice) {
+            this.choice = choice;
+            SteamSync.Run before = SteamSync.current();
+            /* A sync that is under way does all this one would. */
+            run = choice == null && before != null && !before.finished ? before : SteamSync.start(activity, app, saves, false, choice);
+            show();
+            handler.postDelayed(announce, choice == null ? MOMENT_MS : 0);
+            /* After a choice the game waits: starting with the other saves is not what the player asked for. */
+            if (choice == null) handler.postDelayed(late, PLAY_WAIT_MS);
+        }
+
+        private void quiet() {
+            handler.removeCallbacks(announce);
+            handler.removeCallbacks(late);
+            if (window != null) window.dismiss();
+            window = null;
+        }
+
+        void finished(SteamSync.Run ended) {
+            if (ended != run) return;
+            quiet();
+            if (!LauncherActivity.visible) { starting = null; return; }   /* the player went elsewhere */
+            if (ended.result != null && ended.result.outcome != CloudSync.Outcome.SAME) { question(ended.result, true); return; }
+            if (ended.failed) unsynced();
+            if (ended.failed && choice != null) { starting = null; return; }
+            go();
+        }
+
+        private void unsynced() { Toast.makeText(activity, t(SteamTexts.UNREACHABLE), Toast.LENGTH_LONG).show(); }
+
+        void abandon() {
+            quiet();
+            starting = null;
+            if (run != null && !run.finished && !run.send) run.stop();
+            show();
+        }
+
+        void go() {
+            quiet();
+            starting = null;
+            if (run != null && !run.finished) run.leave();
+            if (!LauncherActivity.visible) { show(); return; }
+            record.starting(System.currentTimeMillis());
+            game.run();
+        }
+    }
+
+    /* ----------------------------------------------------------- sign out */
 
     private void askSignOut() {
         question = ui.show(ui.dialog().setTitle(t(SteamTexts.SIGN_OUT_ASK)).setMessage(t(SteamTexts.SIGN_OUT_WHY))
             .setNegativeButton(Texts.t(activity, Texts.CANCEL), null)
             .setPositiveButton(t(SteamTexts.SIGN_OUT), (d, which) -> {
-                stop();
+                SteamSync.Run run = SteamSync.current();
+                if (starting != null) starting.abandon();
+                if (run != null) run.stop();
                 unreachable = false;
+                record.signedOut();
                 try { account.signOut(); }
                 catch (IOException e) { Work.warn("steam: " + e.getMessage(), null); }
                 show();
@@ -218,7 +490,7 @@ final class SteamCard extends ExtraCard {
     }
 
     private void signIn() {
-        if (task != null || dialog != null) return;
+        if (task != null || dialog != null || starting != null) return;
         dialog = new SignInDialog();
         dialog.begin();
     }
@@ -256,9 +528,7 @@ final class SteamCard extends ExtraCard {
                 if (link != null) openSteam();
                 else if (again != null) again.run();
             });
-            /* A new window can start in touch mode although the launcher is steered with a gamepad. */
-            if (!holder.isInTouchMode()) cancel.setFocusableInTouchMode(true);
-            cancel.post(cancel::requestFocus);
+            focus(cancel);
             draw();
         }
 
@@ -280,12 +550,12 @@ final class SteamCard extends ExtraCard {
             }, error -> failed(error instanceof TimeoutException ? SteamTexts.NOT_APPROVED : SteamTexts.NO_CONNECTION));
         }
 
-        /** The card takes over and asks Steam for the name and the licence. */
+        /** The card takes over with the first sync, which also asks for the name and the licence. */
         private void approved() {
             dialog = null;   /* before dismissing, whose listener would stop the question */
             task = null;
             window.dismiss();
-            ask();
+            syncNow();
         }
 
         private void failed(int why) {

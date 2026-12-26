@@ -44,6 +44,11 @@ public final class SteamSelfcheck {
     public static void main(String[] args) throws Exception {
         File folder = new File(args[0]);
         account(folder);
+        File clouds = new File(folder, "cloud");
+        clouds.mkdirs();
+        int[] sync = CloudSyncSelfcheck.run(clouds);
+        checks += sync[0];
+        failures += sync[1];
         crypto();
         texts();
         System.out.println("Steam: " + checks + " checks, " + failures + " failed");

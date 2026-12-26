@@ -103,8 +103,11 @@ def validate(spec):
         steam = app["steam"]
         need(isinstance(steam, dict), "app.steam must be an object")
         if isinstance(steam, dict):
-            need(set(steam) <= {"appId"}, f"app.steam: unknown {', '.join(sorted(set(steam) - {'appId'}))}")
+            need(set(steam) <= {"appId", "saves"}, f"app.steam: unknown {', '.join(sorted(set(steam) - {'appId', 'saves'}))}")
             need(type(steam.get("appId")) is int and steam["appId"] > 0, "app.steam.appId must be the game's Steam app id")
+            saves = steam.get("saves", "userdata/SteamCloud")
+            need(isinstance(saves, str) and re.fullmatch(r"[\w-][\w.-]*(/[\w-][\w.-]*)*", saves),
+                 "app.steam.saves must be a folder in the app's own folder, such as userdata/SteamCloud")
     github = app.get("github", "")
     need(github == "" or re.fullmatch(r"[\w.-]+/[\w.-]+", github or ""), "app.github must be OWNER/NAME or empty")
     for language in app.get("languages", ["en"]):
@@ -320,6 +323,9 @@ def expand_manifest(text, spec, package):
         f'    <service android:name="{package}.Work$WorkService" android:exported="false"{where}',
         '        android:foregroundServiceType="dataSync" />',
     ]
+    if "steam" in app:
+        body += [f'    <service android:name="{package}.SteamSync$KeepAlive" android:exported="false"{where}',
+                 '        android:foregroundServiceType="dataSync" />']
     if vulkan:
         body += [
             "    <!-- The Vulkan driver check (libportprobe.so): a driver that crashes takes only this process. -->",

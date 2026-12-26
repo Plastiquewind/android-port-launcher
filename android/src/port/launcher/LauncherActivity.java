@@ -202,6 +202,8 @@ public final class LauncherActivity extends Activity {
         java.util.Properties launch = State.read(this, State.launch(selected.id));
         if (!"1".equals(launch.getProperty("reached")) || !Launch.build(this).equals(launch.getProperty("build"))) return false;
         if (!ready(selected) || (needsAllFiles() && !Storage.allFiles(this))) return false;
+        Spec.Distribution d = selected;
+        if (steam != null && steam.beforePlay(() -> start(d))) return false;   /* the launcher shows while the card works */
         try {
             Launch.start(this, selected, effectiveRenderer(selected), hooks);
         } catch (ActivityNotFoundException e) {
@@ -870,6 +872,10 @@ public final class LauncherActivity extends Activity {
             handler.postDelayed(() -> { if (!isFinishing()) { setBusy(null); play(d); } }, PROBE_POLL_MS);
             return;
         }
+        if (steam == null || !steam.beforePlay(() -> start(d))) start(d);
+    }
+
+    private void start(Spec.Distribution d) {
         try {
             Launch.start(this, d, effectiveRenderer(d), hooks);
             finish();

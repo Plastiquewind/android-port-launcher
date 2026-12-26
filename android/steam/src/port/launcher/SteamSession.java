@@ -67,6 +67,7 @@ final class SteamSession implements Closeable {
     private static final int LOGIN_ID = 0x504C4E43;
     private static final long PAUSE_MS = 2000L;
 
+    private static final long CLIENT_ID = new java.security.SecureRandom().nextLong() >>> 1;
     private final SteamClient client;
     private final Thread pump;
     private volatile CompletableFuture<Boolean> connected = new CompletableFuture<>();
@@ -164,6 +165,21 @@ final class SteamSession implements Closeable {
         } catch (ExecutionException | CancellationException | TimeoutException none) {
             checkOpen();
             return "";
+        }
+    }
+
+    /** The logged-on account's number, to tell one account from another. */
+    String accountId() { return Long.toString(client.getHandler(SteamUser.class).getSteamID().convertToUInt64()); }
+
+    /** Names this sign-in to the cloud service, which keeps apart what several clients of an account do. */
+    long clientId() { return CLIENT_ID; }
+
+    /** Waits for an answer of a service like any other wait of the session: closing it ends the wait. */
+    <T> T answer(Future<T> future) throws IOException, InterruptedException {
+        try { return await(future, ANSWER_SECONDS * 1000L); }
+        catch (ExecutionException | CancellationException | TimeoutException failed) {
+            checkOpen();
+            throw new IOException("Steam does not answer");
         }
     }
 

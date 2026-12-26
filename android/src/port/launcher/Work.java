@@ -100,7 +100,7 @@ final class Work {
     }
 
     public static final class WorkService extends Service {
-        private static final String CHANNEL = "work";
+        static final String CHANNEL = "work";
         private static final int ONGOING = 1, RESULT = 2;
         private final Handler handler = new Handler(Looper.getMainLooper());
         private PowerManager.WakeLock wake;

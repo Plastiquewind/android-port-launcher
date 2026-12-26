@@ -14,14 +14,18 @@ abstract class ExtraCard {
     /** The launcher's window goes away: ends what the card runs. */
     void destroy() { }
 
+    /** Play was pressed, or the game asked for its start: true when the card takes over and runs go itself, once and only
+     *  while the launcher is in front, or not at all when the player goes back. */
+    boolean beforePlay(Runnable go) { return false; }
+
     /** The Steam card of app.steam; null without it. */
     static ExtraCard steam(Activity activity, Ui ui, Spec spec) {
         JSONObject app = spec.json.optJSONObject("app"), steam = app == null ? null : app.optJSONObject("steam");
         if (steam == null) return null;
         try {
             String name = ExtraCard.class.getName().replace("ExtraCard", "SteamCard");
-            return (ExtraCard) Class.forName(name).getDeclaredConstructor(Activity.class, Ui.class, int.class)
-                .newInstance(activity, ui, steam.optInt("appId"));
+            return (ExtraCard) Class.forName(name).getDeclaredConstructor(Activity.class, Ui.class, JSONObject.class)
+                .newInstance(activity, ui, steam);
         } catch (ReflectiveOperationException | LinkageError missing) {
             Work.warn("app.steam without its sources: " + missing, missing);
             return null;
