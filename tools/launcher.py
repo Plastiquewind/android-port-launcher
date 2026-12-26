@@ -272,7 +272,7 @@ def expand_manifest(text, spec, package):
             # Android 8-10 have no "All files access": there the launcher asks for these
             # (Storage.requestAllFiles), which only works when the manifest declares them.
             legacy = ["android.permission.READ_EXTERNAL_STORAGE", "android.permission.WRITE_EXTERNAL_STORAGE"]
-    if app.get("github") and app.get("updates", True):
+    if (app.get("github") and app.get("updates", True)) or "steam" in app:
         permissions.append("android.permission.INTERNET")
     if app.get("localNetwork"):
         permissions.append("android.permission.ACCESS_LOCAL_NETWORK")
@@ -294,6 +294,7 @@ def expand_manifest(text, spec, package):
         '    <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="https" /></intent>',
         '    <package android:name="com.google.android.documentsui" />',
         '    <package android:name="com.android.documentsui" />',
+        *(['    <package android:name="com.valvesoftware.android.steam.community" />'] if "steam" in app else []),
         "  </queries>",
     ]
     process = (app.get("processes") or {}).get("launcher", ":launcher")

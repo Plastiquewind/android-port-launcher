@@ -25,6 +25,7 @@ import zlib
 import test_group_ui
 import test_play_button
 import test_diagnostics
+import test_steam
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -212,6 +213,14 @@ def tool_checks(folder):
     opted = launcher.prepare(steam, manifest, folder / "prepared-steam")
     assert {Path(path).name for path in opted["sources"]} - names == {
         path.name for path in (launcher.STEAM / "src/port/launcher").glob("*.java")}, "app.steam adds the Steam sources"
+    declared = Path(opted["manifest"]).read_text(encoding="utf-8")
+    assert "com.valvesoftware" in declared and "com.valvesoftware" not in text, "only app.steam looks for the Steam app"
+    offline = folder / "offline.xml"
+    offline.write_text(manifest.read_text(encoding="utf-8").replace('  <uses-permission android:name="android.permission.INTERNET" />\n', ""),
+                       encoding="utf-8")
+    steam.write_text(json.dumps(dict(spec, app=dict(spec["app"], steam={"appId": 480}, updates=False))), encoding="utf-8")
+    assert "android.permission.INTERNET" in Path(launcher.prepare(steam, offline, folder / "prepared-steam-offline")["manifest"]).read_text(
+        encoding="utf-8"), "app.steam needs the network without update checks too"
     libraries = json.loads(Path(opted["libraries"]).read_text(encoding="utf-8"))
     for item in libraries["artifacts"]:
         assert re.fullmatch(r"[0-9a-f]{64}", item["sha256"]) and item["size"] > 0, item["artifact"]
@@ -290,6 +299,7 @@ def main():
         ok &= test_group_ui.check(ROOT, folder)
         ok &= test_diagnostics.check(ROOT, folder)
         ok &= test_play_button.check(ROOT, folder)
+        ok &= test_steam.check(ROOT, folder, android_jar(), java_tool)
         ok &= native_checks(folder)
         ok &= tool_checks(folder)
     print("ALL PASSED" if ok else "FAILURES")

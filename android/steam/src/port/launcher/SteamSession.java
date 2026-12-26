@@ -1,35 +1,48 @@
 package port.launcher;
 
+import in.dragonbra.javasteam.enums.ELicenseFlags;
 import in.dragonbra.javasteam.enums.EResult;
 import in.dragonbra.javasteam.steam.authentication.AuthPollResult;
 import in.dragonbra.javasteam.steam.authentication.AuthSessionDetails;
 import in.dragonbra.javasteam.steam.authentication.AuthenticationException;
 import in.dragonbra.javasteam.steam.authentication.QrAuthSession;
 import in.dragonbra.javasteam.steam.authentication.SteamAuthentication;
+import in.dragonbra.javasteam.steam.handlers.steamapps.License;
+import in.dragonbra.javasteam.steam.handlers.steamapps.PICSProductInfo;
+import in.dragonbra.javasteam.steam.handlers.steamapps.PICSRequest;
+import in.dragonbra.javasteam.steam.handlers.steamapps.SteamApps;
+import in.dragonbra.javasteam.steam.handlers.steamapps.callback.LicenseListCallback;
+import in.dragonbra.javasteam.steam.handlers.steamapps.callback.PICSProductInfoCallback;
 import in.dragonbra.javasteam.steam.handlers.steamuser.LogOnDetails;
 import in.dragonbra.javasteam.steam.handlers.steamuser.SteamUser;
+import in.dragonbra.javasteam.steam.handlers.steamuser.callback.AccountInfoCallback;
 import in.dragonbra.javasteam.steam.handlers.steamuser.callback.LoggedOnCallback;
 import in.dragonbra.javasteam.steam.steamclient.SteamClient;
 import in.dragonbra.javasteam.steam.steamclient.callbackmgr.CallbackManager;
 import in.dragonbra.javasteam.steam.steamclient.callbacks.ConnectedCallback;
 import in.dragonbra.javasteam.steam.steamclient.callbacks.DisconnectedCallback;
+import in.dragonbra.javasteam.types.AsyncJobMultiple;
+import in.dragonbra.javasteam.types.KeyValue;
 import java.io.Closeable;
 import java.io.IOException;
-import java.security.Provider;
-import java.security.Security;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import org.bouncycastle.jce.provider.BouncyCastleProvider;
 
 /** A connection to Steam for one player: sign-in by QR code and log-on with the token it gives. Every call blocks, so
  *  it belongs on a worker thread; close() from another thread ends a call that waits. There is no sign-in by password.
  *  The token and the account name are for the caller to keep: they are never logged and are in no message. */
 final class SteamSession implements Closeable {
-    /** Receives the link to show as a QR code, again each time Steam replaces it (about twice a minute). */
+    /** Receives the link to show as a QR code, again each time Steam replaces it (about twice a minute); null while
+     *  there is none, because the connection was lost and a new one is being made. */
     interface CodeListener { void onCode(String link); }
 
     /** What a sign-in gives and a later log-on needs. */
@@ -49,57 +62,64 @@ final class SteamSession implements Closeable {
         }
     }
 
-    private static final int CONNECT_SECONDS = 30, ANSWER_SECONDS = 20, LOG_ON_ATTEMPTS = 5;
+    private static final int CONNECT_SECONDS = 20, ANSWER_SECONDS = 20, LOG_ON_ATTEMPTS = 5, CONNECT_ATTEMPTS = 3;
+    /** Tells this client apart from a Steam client on a PC behind the same address, which it would log off otherwise. */
+    private static final int LOGIN_ID = 0x504C4E43;
     private static final long PAUSE_MS = 2000L;
 
     private final SteamClient client;
     private final Thread pump;
     private volatile CompletableFuture<Boolean> connected = new CompletableFuture<>();
     private volatile CompletableFuture<EResult> loggedOn = new CompletableFuture<>();
+    private final CompletableFuture<List<License>> licences = new CompletableFuture<>();
+    private final CompletableFuture<String> name = new CompletableFuture<>();
     private volatile Future<?> waiting;
     private volatile boolean closed;
 
     SteamSession() {
-        installCrypto();
+        SteamCrypto.install();
         client = new SteamClient();
         final CallbackManager manager = new CallbackManager(client);
         manager.subscribe(ConnectedCallback.class, c -> connected.complete(true));
         manager.subscribe(DisconnectedCallback.class, c -> connected.complete(false));
         manager.subscribe(LoggedOnCallback.class, c -> loggedOn.complete(c.getResult()));
+        manager.subscribe(LicenseListCallback.class, c -> { if (c.getResult() == EResult.OK) licences.complete(c.getLicenseList()); });
+        manager.subscribe(AccountInfoCallback.class, c -> name.complete(c.getPersonaName()));
         pump = new Thread(() -> { while (!closed) manager.runWaitCallbacks(500L); }, "steam-callbacks");
         pump.setDaemon(true);
         pump.start();
     }
 
-    /** Android's own "BC" provider has had the algorithms Steam's protocol needs removed: the packaged one replaces it. */
-    private static synchronized void installCrypto() {
-        Provider present = Security.getProvider("BC");
-        if (present instanceof BouncyCastleProvider) return;
-        if (present != null) Security.removeProvider("BC");
-        Security.addProvider(new BouncyCastleProvider());
-    }
-
     SteamClient client() { return client; }
 
     /** Waits until the player approves the code in the Steam app. Steam drops a connection that waits long, so a new
-     *  one with a new code follows until the time is up (TimeoutException). */
+     *  one with a new code follows until the time is up (TimeoutException). IOException: Steam cannot be reached. */
     Login signIn(String deviceName, CodeListener codes, long timeoutMs) throws IOException, InterruptedException, TimeoutException {
         long deadline = now() + timeoutMs;
+        int failures = 0;
         while (left(deadline) > 0) {
             if (connect(deadline)) {
+                boolean shown = false;
                 try {
                     AuthSessionDetails details = new AuthSessionDetails();
                     details.deviceFriendlyName = deviceName;
                     details.persistentSession = true;
                     QrAuthSession session = await(new SteamAuthentication(client).beginAuthSessionViaQR(details), ANSWER_SECONDS * 1000L);
                     codes.onCode(session.getChallengeUrl());
+                    shown = true;
+                    failures = 0;
                     session.setChallengeUrlChanged(s -> codes.onCode(s.getChallengeUrl()));
                     AuthPollResult result = await(session.pollingWaitForResult(), Math.max(1L, left(deadline)));
                     return new Login(result.getAccountName(), result.getRefreshToken());
                 } catch (AuthenticationException | ExecutionException | CancellationException | TimeoutException dropped) {
                     checkOpen();
+                    if (left(deadline) <= 0) break;
+                    client.disconnect();
+                    if (shown) codes.onCode(null);
+                    else ++failures;
                 }
-            }
+            } else ++failures;
+            if (failures >= CONNECT_ATTEMPTS) throw new IOException("Steam cannot be reached");
             pause(deadline);
         }
         throw new TimeoutException("no approval in the Steam app");
@@ -111,6 +131,7 @@ final class SteamSession implements Closeable {
         details.setUsername(login.account);
         details.setAccessToken(login.token);
         details.setShouldRememberPassword(true);
+        details.setLoginID(LOGIN_ID);
         logOn(user -> user.logOn(details));
     }
 
@@ -121,9 +142,10 @@ final class SteamSession implements Closeable {
 
     private void logOn(Request request) throws IOException, InterruptedException {
         EResult last = null;
-        for (int attempt = 0; attempt < LOG_ON_ATTEMPTS; ++attempt) {
+        int failures = 0;
+        for (int attempt = 0; attempt < LOG_ON_ATTEMPTS && failures < CONNECT_ATTEMPTS; ++attempt) {
             if (attempt > 0) { client.disconnect(); pause(Long.MAX_VALUE); }
-            if (!connect(Long.MAX_VALUE)) continue;
+            if (!connect(Long.MAX_VALUE)) { ++failures; continue; }
             loggedOn = new CompletableFuture<>();
             request.send(client.getHandler(SteamUser.class));
             try { last = await(loggedOn, ANSWER_SECONDS * 1000L); }
@@ -132,6 +154,52 @@ final class SteamSession implements Closeable {
             if (last != EResult.TryAnotherCM && last != EResult.ServiceUnavailable) throw new RefusedException(last);
         }
         throw new IOException(last == null ? "Steam does not answer" : "Steam is busy: " + last);
+    }
+
+    /** The name the account shows to others, not the one it signs in with; empty when Steam does not send it. */
+    String displayName() throws IOException, InterruptedException {
+        try {
+            String shown = await(name, 5000L);
+            return shown == null ? "" : shown;
+        } catch (ExecutionException | CancellationException | TimeoutException none) {
+            checkOpen();
+            return "";
+        }
+    }
+
+    /** Whether a licence of the logged-on account covers the app. False only when Steam answered for every licence:
+     *  anything less is an IOException. A borrowed licence (Family Sharing) does not count. Ask this before any cloud
+     *  call: for an app the account does not own the cloud list is empty and not an error. */
+    boolean owns(int app) throws IOException, InterruptedException {
+        try {
+            List<PICSRequest> packages = new ArrayList<>();
+            for (License licence : await(licences, ANSWER_SECONDS * 1000L))
+                if (valid(licence.getLicenseFlags())) packages.add(new PICSRequest(licence.getPackageID(), licence.getAccessToken()));
+            if (packages.isEmpty()) return false;
+            Set<Integer> open = new HashSet<>();
+            for (PICSRequest asked : packages) open.add(asked.getId());
+            AsyncJobMultiple.ResultSet<PICSProductInfoCallback> answer = await(
+                client.getHandler(SteamApps.class).picsGetProductInfo(new ArrayList<PICSRequest>(), packages).toFuture(), 60000L);
+            for (PICSProductInfoCallback part : answer.getResults()) {
+                open.removeAll(part.getUnknownPackages());
+                for (PICSProductInfo info : part.getPackages().values()) {
+                    for (KeyValue id : info.getKeyValues().get("appids").getChildren()) if (id.asInteger() == app) return true;
+                    if (!info.isMissingToken()) open.remove(info.getId());
+                }
+            }
+            if (!open.isEmpty() || !answer.getComplete() || answer.getFailed()) throw new IOException("Steam's licence answer is incomplete");
+            return false;
+        } catch (ExecutionException | CancellationException | TimeoutException failed) {
+            checkOpen();
+            throw new IOException("Steam did not send the licences");
+        }
+    }
+
+    private static boolean valid(EnumSet<ELicenseFlags> flags) {
+        for (ELicenseFlags no : new ELicenseFlags[] {ELicenseFlags.Expired, ELicenseFlags.CancelledByUser, ELicenseFlags.CancelledByAdmin,
+            ELicenseFlags.CancelledByPartner, ELicenseFlags.CancelledByFriendlyFraudLock, ELicenseFlags.Borrowed})
+            if (flags.contains(no)) return false;
+        return true;
     }
 
     private boolean connect(long deadline) throws IOException, InterruptedException {
@@ -164,10 +232,9 @@ final class SteamSession implements Closeable {
     private static long now() { return System.nanoTime() / 1000000L; }
     private static long left(long deadline) { return deadline == Long.MAX_VALUE ? Long.MAX_VALUE : deadline - now(); }
 
-    /** Ends the connection; the token stays valid for the next session. */
+    /** Ends the connection; the token stays valid for the next session. Uses the network: not for the UI thread. */
     @Override public void close() {
-        if (closed) return;
-        closed = true;
+        closed = true;   /* no return when it was: a connection begun meanwhile has to end too */
         Future<?> future = waiting;
         if (future != null) future.cancel(true);
         client.disconnect();

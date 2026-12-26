@@ -82,6 +82,7 @@ public final class LauncherActivity extends Activity {
         Texts.PAGE_ABOUT};
     private final LinearLayout[] pages = new LinearLayout[PAGES.length], optionPages = new LinearLayout[PAGES.length];
     private LinearLayout nav, playBox;
+    private ExtraCard steam;   /* null without app.steam */
     private ScrollView pageScroll;
     private int page;
     private String navShown = "";
@@ -251,6 +252,7 @@ public final class LauncherActivity extends Activity {
         visible = true;
         textureScan = null;
         refresh();
+        if (steam != null) steam.resume();
         if (Work.current != null) { handler.removeCallbacks(watcher); handler.post(watcher); }
         checkDrivers();
     }
@@ -285,6 +287,7 @@ public final class LauncherActivity extends Activity {
     @Override protected void onDestroy() {
         handler.removeCallbacks(watcher);
         handler.removeCallbacks(probeWatch);
+        if (steam != null) steam.destroy();
         if (Build.VERSION.SDK_INT >= 33 && backCallback != null)
             getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback((android.window.OnBackInvokedCallback) backCallback);
         if (!isChangingConfigurations()) dropPending();
@@ -318,6 +321,8 @@ public final class LauncherActivity extends Activity {
         work.addView(ui.buttons(workStop));
         work.setVisibility(View.GONE);
         distributions = holder(game);
+        steam = ExtraCard.steam(this, ui, spec);
+        if (steam != null) steam.attach(holder(game));
         files = holder(game);
         texturesBox = holder(game);
         space = holder(game);
