@@ -119,22 +119,37 @@ final class SteamVoices {
         return sum;
     }
 
+    /** Install.child with every name as it stands on the disk. Android 13's media database refuses to rename a folder by a
+     *  path in another case ("Operation not permitted"), although the file system opens it by any. */
+    static File onDisk(File root, String path) {
+        File at = root;
+        for (String part : path.split("/")) {
+            String[] names = at.list();
+            String found = null;
+            if (names != null) for (String name : names)
+                if (name.equals(part) || found == null && name.equalsIgnoreCase(part)) found = name;
+            if (found == null) return null;
+            at = new File(at, found);
+        }
+        return at;
+    }
+
     /** Moves finished packs into the game. One that has come there in another way meanwhile stays as it is. After a process
      *  that ended on the way, the packs that are there already are not asked for again. */
     static void place(File files, File game, List<Pack> packs) throws IOException {
         if (!game.isDirectory()) throw new Failure(Failure.READ_ONLY, game.getPath());   /* never the beginning of a new one */
         for (Pack p : packs) {
             if (there(game, p)) continue;
-            File from = Install.child(files, p.path);
+            File from = onDisk(files, p.path);
             if (from == null) throw new Failure(Failure.NOT_FOUND, p.path);
             String[] names = p.path.split("/");
             File at = game;
             for (int i = 0; i < names.length - 1; ++i) {
-                File next = Install.child(at, names[i]);
+                File next = onDisk(at, names[i]);
                 at = next != null ? next : new File(at, names[i]);
             }
             if (!at.isDirectory() && !at.mkdirs()) throw new Failure(Failure.READ_ONLY, at.getPath());
-            File empty = Install.child(at, names[names.length - 1]);
+            File empty = onDisk(at, names[names.length - 1]);
             if (empty != null && !empty.delete() || !from.renameTo(new File(at, from.getName()))) throw new Failure(Failure.READ_ONLY, at.getPath());
         }
     }
@@ -144,7 +159,7 @@ final class SteamVoices {
         File old = new File(game.getPath() + OLD);
         try {
             for (Pack p : packs) {
-                File folder = Install.child(game, p.path);
+                File folder = onDisk(game, p.path);
                 if (folder == null) continue;
                 if (!old.isDirectory() && !old.mkdirs()) throw new Failure(Failure.READ_ONLY, old.getPath());
                 File out;

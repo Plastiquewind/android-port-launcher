@@ -689,6 +689,9 @@ final class DownloadSelfcheck {
         write(game, "DATA/main.pak", "the game");
         write(game, "DATA/voices/English/a.bnk", "English");
         final String before = tree(game);
+        File real = SteamVoices.onDisk(game, "Data/Voices/ENGLISH/");
+        check(real != null && real.getPath().endsWith("DATA" + File.separator + "voices" + File.separator + "English")
+            && SteamVoices.onDisk(game, "Data/Voices/French(France)/") == null, "a folder is moved by its name on the disk: " + real);
         File beside = SteamVoices.target(game);
         check(SteamVoices.game(beside).equals(game) && !beside.equals(game) && v.there(game).isEmpty(), "no pack is there");
         final boolean[] dies = {true};
