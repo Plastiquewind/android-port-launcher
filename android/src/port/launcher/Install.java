@@ -295,7 +295,7 @@ final class Install {
     }
 
     /** The archive folder ("" or "a/b/", lower case) that holds every required path of the part. */
-    private static String root(List<String> names, Spec.Part p) {
+    static String root(List<String> names, Spec.Part p) {
         String marker = p.marker.toLowerCase(Locale.ROOT);
         List<String> candidates = new ArrayList<>();
         for (String name : names) {

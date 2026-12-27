@@ -103,11 +103,20 @@ def validate(spec):
         steam = app["steam"]
         need(isinstance(steam, dict), "app.steam must be an object")
         if isinstance(steam, dict):
-            need(set(steam) <= {"appId", "saves"}, f"app.steam: unknown {', '.join(sorted(set(steam) - {'appId', 'saves'}))}")
+            unknown = set(steam) - {"appId", "saves", "depots"}
+            need(not unknown, f"app.steam: unknown {', '.join(sorted(unknown))}")
             need(type(steam.get("appId")) is int and steam["appId"] > 0, "app.steam.appId must be the game's Steam app id")
             saves = steam.get("saves", "userdata/SteamCloud")
             need(isinstance(saves, str) and re.fullmatch(r"[\w-][\w.-]*(/[\w-][\w.-]*)*", saves),
                  "app.steam.saves must be a folder in the app's own folder, such as userdata/SteamCloud")
+            depots = steam.get("depots", {})
+            need(isinstance(depots, dict), "app.steam.depots must map a part's id to its Steam depots")
+            parts = [name for d in spec.get("distributions", []) for p in d.get("parts", [])
+                     for name in (p.get("id"), f"{d.get('id')}/{p.get('id')}")]
+            for part, ids in depots.items() if isinstance(depots, dict) else ():
+                need(parts.count(part) == 1, f"app.steam.depots: {part} must be the id of exactly one part, or distribution/part")
+                need(isinstance(ids, list) and ids and all(type(i) is int and i > 0 for i in ids),
+                     f"app.steam.depots.{part} must be a list of Steam depot ids")
     github = app.get("github", "")
     need(github == "" or re.fullmatch(r"[\w.-]+/[\w.-]+", github or ""), "app.github must be OWNER/NAME or empty")
     for language in app.get("languages", ["en"]):

@@ -60,6 +60,11 @@ public final class SteamSelfcheck {
         int[] sync = CloudSyncSelfcheck.run(clouds);
         checks += sync[0];
         failures += sync[1];
+        File downloads = new File(folder, "download");
+        downloads.mkdirs();
+        int[] download = DownloadSelfcheck.run(downloads);
+        checks += download[0];
+        failures += download[1];
         crypto();
         texts();
         System.out.println("Steam: " + checks + " checks, " + failures + " failed");

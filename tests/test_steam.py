@@ -38,7 +38,8 @@ def check(root, folder, android_jar, java_tool):
     classes = folder / "steam-classes"
     classes.mkdir()
     sources = [*(root / "android/src/port/launcher").glob("*.java"), *(root / "android/steam/src/port/launcher").glob("*.java"),
-               root / "tests/SteamSelfcheck.java", root / "tests/CloudSyncSelfcheck.java"]
+               root / "tests/SteamSelfcheck.java", root / "tests/CloudSyncSelfcheck.java",
+               root / "tests/DownloadSelfcheck.java"]
     path = os.pathsep.join(map(str, [android_jar, *jars]))
     subprocess.run([java_tool("javac"), "--release", "8", "-Xlint:-options", "-encoding", "UTF-8", "-cp", path, "-d", str(classes),
                     *map(str, sources)], check=True)

@@ -239,6 +239,11 @@ def tool_checks(folder):
     licenses = dict(spec["app"], licenses=[{"title": "no path"}])
     panvk = {"id": "panvk", "kind": "panvk", "title": "DXVK (PanVK)"}
     launcher.validate(dict(spec, renderers=dict(spec["renderers"], modes=spec["renderers"]["modes"] + [panvk])))
+    first = spec["distributions"][0]
+    depot_part = f"{first['id']}/{first['parts'][0]['id']}"
+    alone = dict(spec, distributions=[first], app=dict(spec["app"], steam={"appId": 480, "depots": {first["parts"][0]["id"]: [481]}}))
+    launcher.validate(alone)
+    launcher.validate(dict(spec, app=dict(spec["app"], steam={"appId": 480, "depots": {depot_part: [481, 482]}})))
     for wrong, why in ((broken, "an unknown renderer"),
                        (dict(spec, renderers=dict(spec["renderers"], default="panvk", modes=spec["renderers"]["modes"] + [panvk])),
                         "PanVK as the default renderer"),
@@ -258,6 +263,11 @@ def tool_checks(folder):
                        (dict(spec, app=dict(spec["app"], steam={"appId": 480, "key": 1})), "an unknown Steam setting"),
                        (dict(spec, app=dict(spec["app"], steam={"appId": 480, "saves": "../other"})), "a Steam save folder outside the app's"),
                        (dict(spec, app=dict(spec["app"], steam={"appId": 480, "saves": "/sdcard"})), "an absolute Steam save folder"),
+                       (dict(spec, app=dict(spec["app"], steam={"appId": 480, "depots": [481]})), "Steam depots without a part"),
+                       (dict(spec, app=dict(spec["app"], steam={"appId": 480, "depots": {"nothing": [481]}})), "Steam depots of an unknown part"),
+                       (dict(spec, app=dict(spec["app"], steam={"appId": 480, "depots": {depot_part: ["481"]}})), "a Steam depot that is not a number"),
+                       (dict(spec, app=dict(spec["app"], steam={"appId": 480, "depots": {depot_part: []}})), "a part without Steam depots"),
+                       (dict(alone, distributions=spec["distributions"]), "Steam depots of a part id that several distributions have"),
                        (dict(spec, options=[dict(spec["options"][0], overlay="yes")]), "overlay that is not a boolean"),
                        (dict(spec, options=[{"key": "name", "type": "text", "overlay": True}]), "a text option in the overlay")):
         try:
