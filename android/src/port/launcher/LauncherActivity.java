@@ -37,7 +37,7 @@ import java.util.concurrent.Callable;
 public final class LauncherActivity extends Activity {
     static final String EXTRA_SHOW = "launcher.show";
     static volatile boolean visible;
-    private static final int ASK_FOLDER = 1, ASK_ZIP = 2, ASK_TARGET = 3, ASK_PERMISSION = 4, ASK_DRIVER = 5;
+    private static final int ASK_FOLDER = 1, ASK_ZIP = 2, ASK_TARGET = 3, ASK_PERMISSION = 4, ASK_DRIVER = 5, ASK_PLACE = 6;
     /** startTextures: the originals a conversion replaced go (TextureBackend.removeOriginals). */
     private static final int TEX_REMOVE_ORIGINALS = -1;
     /** How often the renderer card looks again while the driver check runs. */
@@ -83,6 +83,7 @@ public final class LauncherActivity extends Activity {
     private final LinearLayout[] pages = new LinearLayout[PAGES.length], optionPages = new LinearLayout[PAGES.length];
     private LinearLayout nav, playBox;
     private ExtraCard steam;   /* null without app.steam */
+    private LinearLayout steamBox;
     private ScrollView pageScroll;
     private int page;
     private String navShown = "";
@@ -128,6 +129,7 @@ public final class LauncherActivity extends Activity {
             }
             note(Texts.GAME_FILES, interrupted ? Texts.t(this, Texts.INTERRUPTED) : null, false);
             if (!launchWhenReady()) refresh();
+            goOn();
         }, failure -> {
             initializing = false;
             autoLaunchPending = playRequestedPending = false;
@@ -137,6 +139,7 @@ public final class LauncherActivity extends Activity {
         background(() -> Gpu.get(this), found -> {
             gpu = found;
             if (!launchWhenReady()) refresh(Texts.PLAY, Texts.RENDERER, Texts.TEXTURES);
+            goOn();
         }, null);
         checkDrivers();
         if (Updates.due(this)) checkUpdates(false);
@@ -159,7 +162,13 @@ public final class LauncherActivity extends Activity {
         return isFinishing();
     }
 
-    private boolean idle() { return !initializing && busy == null && !Work.busy(); }
+    /** Files that were on their way when the app ended go on, once nothing else is to be done. */
+    private void goOn() {
+        if (autoLaunchPending || playRequestedPending) return;   /* first the game that is to start */
+        if (steam != null && visible && !isFinishing() && idle()) steam.ready();
+    }
+
+    boolean idle() { return !initializing && busy == null && !Work.busy(); }
 
     private boolean needsGpu(Spec.Distribution d) {
         return d.renderers.size() > 1 || (d.renderers.size() == 1 && spec.mode(d.renderers.get(0)).vulkanKind());
@@ -256,6 +265,7 @@ public final class LauncherActivity extends Activity {
         refresh();
         if (steam != null) steam.resume();
         if (Work.current != null) { handler.removeCallbacks(watcher); handler.post(watcher); }
+        handler.post(this::goOn);
         checkDrivers();
     }
 
@@ -324,7 +334,7 @@ public final class LauncherActivity extends Activity {
         work.setVisibility(View.GONE);
         distributions = holder(game);
         steam = ExtraCard.steam(this, ui, spec);
-        if (steam != null) steam.attach(holder(game));
+        if (steam != null) steam.attach(steamBox = holder(game));
         files = holder(game);
         texturesBox = holder(game);
         space = holder(game);
@@ -526,7 +536,7 @@ public final class LauncherActivity extends Activity {
         if (title == Texts.TEXTURES) card.addView(ui.label(textureState(), 13, ui.muted));
         LinearLayout body = column();
         Work.Job job = Work.current;
-        boolean working = job != null && !job.finished && job.section == title;
+        boolean working = job != null && !job.finished && !job.ownCard() && job.section == title;
         body.setVisibility((!folded || expanded) && !working && !(busy != null && busySection == title) ? View.VISIBLE : View.GONE);
         card.addView(body);
         attach(card, notice(title));
@@ -594,7 +604,7 @@ public final class LauncherActivity extends Activity {
         }
     }
 
-    private void refresh(int... sections) {
+    void refresh(int... sections) {
         if (ui == null) return;
         boolean idle = idle();
         for (int section : sections) {
@@ -616,10 +626,21 @@ public final class LauncherActivity extends Activity {
             }
             if (tag != null) {
                 View next = group(section).findViewWithTag(tag);
+                if (next == null && steam != null && section == Texts.GAME_FILES) next = firstButton(files);
                 if (next != null) next.requestFocus();
             }
         }
         refreshNav();
+    }
+
+    /** A gamepad's focus stays on a card when the button it was on is gone. */
+    static View firstButton(ViewGroup group) {
+        for (int i = 0; i < group.getChildCount(); ++i) {
+            View v = group.getChildAt(i);
+            View found = v instanceof ViewGroup ? firstButton((ViewGroup) v) : v.isFocusable() && v.isEnabled() ? v : null;
+            if (found != null) return found;
+        }
+        return null;
     }
 
     private void note(String text, boolean error) {
@@ -761,7 +782,7 @@ public final class LauncherActivity extends Activity {
     }
 
     /** The confirmation's text, with the reason for the notification request that follows it. */
-    private String withNotificationNote(String text) {
+    String withNotificationNote(String text) {
         return notificationsUnasked() ? text + "\n\n" + Texts.t(this, Texts.PERM_NOTIFY) : text;
     }
 
@@ -938,6 +959,13 @@ public final class LauncherActivity extends Activity {
         files.removeAllViews();
         LinearLayout card = section(files, Texts.GAME_FILES);
         if (initializing) return;
+        boolean instead = steam != null && steam.filesInstead(card, selected);
+        List<Spec.Part> lacking = new ArrayList<>();
+        for (Spec.Part p : selected.parts) if (Install.mount(this, selected, p).isEmpty() && !missing(selected, p).isEmpty()) lacking.add(p);
+        View[] offer = steam == null || instead || lacking.isEmpty() ? null : steam.filesOffer(selected, lacking, idle);
+        /* What brings the files stands first while they are missing. */
+        if (steamBox != null) order(files, steamBox, instead || offer != null);
+        if (instead) return;
         for (Spec.Part p : selected.parts) {
             File folder = Install.folder(this, spec, selected, p);
             String mount = Install.mount(this, selected, p);
@@ -958,7 +986,9 @@ public final class LauncherActivity extends Activity {
             () -> pick(Pickers.FOLDER, ASK_FOLDER, spec.storageRoot()));
         TextView archive = ui.button(Texts.t(this, fixed ? Texts.IMPORT_ARCHIVE : Texts.ARCHIVE), Ui.SECONDARY,
             () -> pick(Pickers.ZIP, ASK_ZIP, null));
+        if (offer != null) card.addView(offer[0]);
         card.addView(ui.buttons(folder, archive));
+        if (offer != null) card.addView(offer[1]);
         Ui.enable(folder, idle);
         Ui.enable(archive, idle);
         int picker = Pickers.state(this);
@@ -970,6 +1000,24 @@ public final class LauncherActivity extends Activity {
                 card.addView(ui.buttons(ui.button(Texts.t(this, Texts.ENABLE), Ui.QUIET, () -> Pickers.openSettings(this, name))));
         }
     }
+
+    /** Puts two neighbours on a page in the order wanted; the caller restores the focus. */
+    private static void order(View files, View other, boolean filesFirst) {
+        ViewGroup page = (ViewGroup) files.getParent();
+        if (page.indexOfChild(files) < page.indexOfChild(other) == filesFirst) return;
+        page.removeView(files);
+        page.addView(files, page.indexOfChild(other) + (filesFirst ? 0 : 1));
+    }
+
+    /** Whether files may be written to shared storage; if not, the system's question is opened. */
+    boolean filesAllowed() {
+        if (!spec.allFilesAccess || Storage.allFiles(this)) return true;
+        Storage.requestAllFiles(this, ASK_PERMISSION);
+        return false;
+    }
+
+    /** A folder for files that are to come; the answer goes to ExtraCard.picked. */
+    void pickTarget() { pick(Pickers.FOLDER, ASK_PLACE, spec.storageRoot()); }
 
     private void pick(int kind, int request, File near) {
         if (spec.allFilesAccess && !Storage.allFiles(this) && (kind == Pickers.FOLDER || Pickers.preferBuiltIn(this))) {
@@ -986,8 +1034,9 @@ public final class LauncherActivity extends Activity {
         String path = result == RESULT_OK && data != null ? data.getStringExtra(FileBrowserActivity.RESULT) : null;
         if (uri == null && path == null) {
             /* A picker that closed by itself: offer the built-in browser at once. */
-            if (Pickers.instantCancel() && (request == ASK_FOLDER || request == ASK_ZIP || request == ASK_DRIVER))
-                Pickers.pick(this, request == ASK_FOLDER ? Pickers.FOLDER : Pickers.ZIP, request, null, true);
+            if (Pickers.instantCancel() && (request == ASK_FOLDER || request == ASK_ZIP || request == ASK_DRIVER || request == ASK_PLACE))
+                Pickers.pick(this, request == ASK_FOLDER || request == ASK_PLACE ? Pickers.FOLDER : Pickers.ZIP, request, null, true);
+            else if (request == ASK_PLACE && steam != null) steam.picked(null);
             if (request == ASK_TARGET) dropPending();
             return;
         }
@@ -995,6 +1044,7 @@ public final class LauncherActivity extends Activity {
         if (request == ASK_FOLDER) chooseFolder(path != null ? new File(path) : Storage.treePath(uri));
         else if (request == ASK_ZIP) readArchive(uri, path != null ? new File(path) : null);
         else if (request == ASK_TARGET) unpackInto(path != null ? new File(path) : Storage.treePath(uri));
+        else if (request == ASK_PLACE && steam != null) steam.picked(path != null ? new File(path) : Storage.treePath(uri));
         else if (request == ASK_DRIVER) importDriver(uri, path != null ? new File(path) : null);
     }
 
@@ -1266,7 +1316,7 @@ public final class LauncherActivity extends Activity {
     /** Starts long work. The notification permission is asked first, once, from the confirmation
      *  that explained it: the system's dialog then neither covers the progress nor outlives a short
      *  job. The work starts after the answer, whatever it is. */
-    private void startJob(Work.Job job) {
+    void startJob(Work.Job job) {
         if (notificationsUnasked()) {
             State.put(this, State.CHOICES, "asked.notifications", "1");
             pendingJob = job;
@@ -1299,8 +1349,11 @@ public final class LauncherActivity extends Activity {
         @Override public void run() {
             Work.Job job = Work.current;
             if (job == null) { work.setVisibility(View.GONE); return; }
-            work.setVisibility(job.finished ? View.GONE : View.VISIBLE);
-            if (!job.finished) {
+            work.setVisibility(job.finished || job.ownCard() ? View.GONE : View.VISIBLE);
+            if (!job.finished && job.ownCard()) {
+                steam.tick();
+                handler.postDelayed(this, 250);
+            } else if (!job.finished) {
                 workTitle.setText(job.title.toUpperCase(java.util.Locale.getDefault()));
                 workBar.setIndeterminate(job.total <= 0);
                 workBar.setProgress(job.permille());
@@ -1322,7 +1375,9 @@ public final class LauncherActivity extends Activity {
             values.remove("importingFrom");
             values.remove("importingFile");
         });
-        if (job.failure != null) {
+        if (job.ownCard()) {
+            note(job.section, null, false);   /* its card tells how it ended */
+        } else if (job.failure != null) {
             note(job.section, job.failure.code == Failure.CANCELLED ? Texts.t(this, Texts.E_CANCELLED)
                 : Texts.failure(this, job.failure), job.failure.code != Failure.CANCELLED);
         } else {

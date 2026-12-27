@@ -3,8 +3,11 @@ package port.launcher;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.view.View;
 import android.widget.LinearLayout;
+import java.io.File;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import org.json.JSONObject;
 
@@ -23,6 +26,19 @@ abstract class ExtraCard {
     /** Play was pressed, or the game asked for its start: true when the card takes over and runs go itself, once and only
      *  while the launcher is in front, or not at all when the player goes back. */
     boolean beforePlay(Runnable go) { return false; }
+
+    /* A feature may also bring the game's files (Work.Job.ownCard): then it has a say in the Game files card. */
+
+    /** Fills the Game files card of this distribution instead of the launcher while files are on their way. */
+    boolean filesInstead(LinearLayout card, Spec.Distribution d) { return false; }
+    /** A way to get the parts that are missing: a row of its own above the launcher's buttons and a line below them, or null. */
+    View[] filesOffer(Spec.Distribution d, List<Spec.Part> missing, boolean idle) { return null; }
+    /** Several times a second while a job with a card of its own runs. */
+    void tick() { }
+    /** The launcher is in front, has looked at the files and does nothing else. */
+    void ready() { }
+    /** The folder the player picked after LauncherActivity.pickTarget; null when they went back. */
+    void picked(File folder) { }
 
     /** What a card tells the game: PORT_* variables, none without app.steam. */
     @SuppressWarnings("unchecked")

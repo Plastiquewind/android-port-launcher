@@ -21,14 +21,12 @@ final class WorkProgress {
             sampled = changed = now;
             previous = done;
             previousTotal = total;
-        } else if (now - sampled >= 500) {
-            if (done > previous) {
-                double rate = (done - previous) * 1000.0 / (now - sampled);
-                speed = speed == 0 ? rate : speed * 0.75 + rate * 0.25;
-                ++samples;
-                changed = now;
-            }
-            sampled = now;
+        } else if (now - sampled >= 500 && done > previous) {
+            /* Work that advances in large steps stands still between them: that time counts too. */
+            double rate = (done - previous) * 1000.0 / (now - sampled);
+            speed = speed == 0 ? rate : speed * 0.75 + rate * 0.25;
+            ++samples;
+            sampled = changed = now;
             previous = done;
         }
         if (now - changed >= 3000) { speed = 0; samples = 1; }

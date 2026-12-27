@@ -34,7 +34,7 @@ import org.json.JSONObject;
 /** The launcher's look from the theme tokens of port.json: cards, buttons, a drawn switch (the
  *  platform's one is near invisible on dark backgrounds), progress bars and edge-to-edge insets. */
 final class Ui {
-    static final int PRIMARY = 0, SECONDARY = 1, QUIET = 2;
+    static final int PRIMARY = 0, SECONDARY = 1, QUIET = 2, PROMINENT = 3;
     static final int WARNING = 0xFFFFD166;
 
     final Activity activity;
@@ -244,13 +244,14 @@ final class Ui {
         b.setGravity(Gravity.CENTER);
         b.setTextSize(kind == PRIMARY ? 19 : 15);
         b.setTypeface(bold);
-        b.setTextColor(kind == PRIMARY ? accent : kind == SECONDARY ? text : muted);
+        b.setTextColor(kind == PRIMARY ? accent : kind == QUIET ? muted : text);
         b.setMinHeight(dp(kind == PRIMARY ? 54 : 46));
         b.setPadding(dp(14), dp(8), dp(14), dp(8));
         GradientDrawable shape = new GradientDrawable();
         shape.setCornerRadius(dp(kind == PRIMARY ? 14 : 12));
-        shape.setColor(kind == PRIMARY ? colour(theme, "primaryFill", primaryFill) : kind == SECONDARY ? cell : Color.TRANSPARENT);
+        shape.setColor(kind == PRIMARY || kind == PROMINENT ? colour(theme, "primaryFill", primaryFill) : kind == SECONDARY ? cell : Color.TRANSPARENT);
         if (kind == PRIMARY) shape.setStroke(dp(2), colour(theme, "accentDark", accentDark));
+        if (kind == PROMINENT) shape.setStroke(dp(1), accentDark);
         GradientDrawable mask = new GradientDrawable();
         mask.setCornerRadius(dp(14));
         mask.setColor(Color.WHITE);

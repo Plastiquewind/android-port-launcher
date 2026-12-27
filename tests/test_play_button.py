@@ -135,7 +135,7 @@ def check(root, folder):
     body = r'''
 class Ui {
     final Context activity=new Context();final Object bold=new Object();
-    static final int PRIMARY=0,SECONDARY=1,QUIET=2;
+    static final int PRIMARY=0,SECONDARY=1,QUIET=2,PROMINENT=3;
     final int accent=0xffe8742a,accentDark=0xff9a4a16,primaryFill=0xff3a2414,text=0xfff2f4f7,muted=0xffa7afbc,cell=0xff262a33;
     final int playGlow=0xffe0a9d4,playParticles=0xfffadff6;String playEffect="sparkle";
     int dp(float v){return Math.round(v);}

@@ -200,6 +200,9 @@ public final class LauncherSelfcheck {
         check(progress.remainingSeconds < 0, "a reset counter discards the old rate");
         progress.update(13000, Long.MAX_VALUE, Long.MAX_VALUE);
         check(progress.percent == 100 && progress.remainingSeconds < 0, "large counters do not overflow percentage");
+        WorkProgress steps = new WorkProgress();
+        for (int i = 0; i <= 80; ++i) steps.update(i * 250L, i / 6 * 1500L, 100000);   /* a large step every 1.5 seconds */
+        check(steps.bytesPerSecond > 900 && steps.bytesPerSecond < 1100, "the rate of work in large steps: " + steps.bytesPerSecond);
         check("1:01".equals(WorkProgress.duration(61)) && "1:00:01".equals(WorkProgress.duration(3601)), "progress durations");
         String line = new WorkProgress().describe("ru", true, 1000, 2000, 5, 10);
         check(line.contains("50%") && line.contains("текстуры: 5 / 10") && line.contains("прошло"), "texture progress includes counts and elapsed time");

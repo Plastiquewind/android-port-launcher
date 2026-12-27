@@ -137,6 +137,17 @@ class Download {
      *  process ended just after they became the game. */
     static boolean begun(File target) { return new File(target.getPath() + FOLDER, "files").isDirectory(); }
 
+    /** Bytes that the files of an earlier download take, whatever is right of them. */
+    static long occupied(File target) { return size(new File(target.getPath() + FOLDER, "files")); }
+
+    private static long size(File file) {
+        File[] children = file.listFiles();
+        if (children == null) return file.length();
+        long sum = 0;
+        for (File child : children) sum += size(child);
+        return sum;
+    }
+
     /** Gives up what an earlier download left. */
     static void discard(File target) {
         File work = new File(target.getPath() + FOLDER);
@@ -165,9 +176,17 @@ class Download {
             File file = new File(files, item.path);
             if (file.length() != item.size || !file.isFile()) throw new Failure(Failure.IO, item.path);
         }
+        place();
         Install.commit(files, target);
         discard(target);
     }
+
+    /* For whoever runs it. */
+
+    /** Everything is there and takes the target's place next; a Failure leaves both as they are. */
+    void place() throws IOException { }
+    /** More pieces are on the storage and noted; called on the threads that fetch, at most every checkpoint. */
+    void noted() { }
 
     private void check() throws Failure { if (stopped) throw new Failure(Failure.CANCELLED, null); }
 
@@ -384,6 +403,7 @@ class Download {
                     try (RandomAccessFile file = new RandomAccessFile(new File(files, path), "rw")) { file.getFD().sync(); }
                 append(list, text, true);
             } catch (IOException e) { listEnded = true; throw full(Failure.of(e)); }
+            noted();
         }
     }
 

@@ -19,7 +19,7 @@ def check(root, folder):
     methods = "\n".join(method(source, name) for name in (
         "private TextView message(", "private static void attach(", "private LinearLayout section(",
         "private LinearLayout notice(", "private String textureState(", "private TextView recoveryButton(",
-        "private void rescanTextures(", "private LinearLayout group(", "private void refresh(int... sections)",
+        "private void rescanTextures(", "private LinearLayout group(", "void refresh(int... sections)",
         "private Boolean dxtSupport(", "private void note(int section,", "private void note(String text,", "private boolean needsGpu(",
         "private String effectiveRenderer(", "private boolean launchWhenReady(", "@Override public void onUserInteraction(",
         "private void updateOffer("))
@@ -100,7 +100,7 @@ class Renderers {
 class Activity {public void onUserInteraction(){}}
 class Probe {static Map<String,String> result;static Map<String,String> report(Object c){return result;}}
 class Work {
-    static class Job {final int section;boolean finished;Job(int s){section=s;}}
+    static class Job {boolean ownCard(){return false;}final int section;boolean finished;Job(int s){section=s;}}
     static Job current;static boolean busy(){return current!=null&&!current.finished;}
 }
 public class GroupUiCheck extends Activity {
@@ -111,7 +111,7 @@ public class GroupUiCheck extends Activity {
     TextureBackend.Scan textureScan;boolean textureScanning;String lastError="",textureSource="current";
     String textureSourceKey(){return "current";}
     static final int ASK_FOLDER=1,ASK_ZIP=2;int picked,cleanupScans,updateChecks,copies;
-    final LinearLayout work=new LinearLayout(),files=new LinearLayout(),textures=new LinearLayout(),space=new LinearLayout();
+    final LinearLayout work=new LinearLayout(),files=new LinearLayout(),textures=new LinearLayout(),space=new LinearLayout(); Object steam;static View firstButton(ViewGroup g){return null;}
     final LinearLayout permissions=new LinearLayout(),distributions=new LinearLayout(),renderer=new LinearLayout(),options=new LinearLayout(),
         texturesBox=textures,update=new LinearLayout(),about=new LinearLayout();
     final LinearLayout[] optionPages={options};int page;void refreshNav(){}

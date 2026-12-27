@@ -40,6 +40,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.locks.ReentrantLock;
 
 /** A connection to Steam for one player: sign-in by QR code and log-on with the token it gives. Every call blocks, so
  *  it belongs on a worker thread; close() from another thread ends a call that waits. There is no sign-in by password.
@@ -70,6 +71,18 @@ final class SteamSession implements Closeable {
         CONNECT_ATTEMPTS = 8, QUICK_ATTEMPTS = 6;
     /** Tells this client apart from a Steam client on a PC behind the same address, which it would log off otherwise. */
     private static final int LOGIN_ID = 0x504C4E43;
+    /** Held while a session is logged on: with one login id a second one of this launcher would end the first. */
+    private static final ReentrantLock ONE = new ReentrantLock();
+
+    interface Stopped { boolean stopped(); }
+
+    /** Waits for the turn of a session, or until the caller is stopped (IOException). leave() ends the turn. */
+    static void enter(Stopped caller) throws IOException, InterruptedException {
+        while (!ONE.tryLock(200, TimeUnit.MILLISECONDS)) if (caller.stopped()) throw new IOException("stopped while another session was open");
+    }
+
+    static void leave() { ONE.unlock(); }
+
     private static final long PAUSE_MS = 2000L, NEXT_SERVER_MS = 200L, ENDED_MS = 1000L, REACH_MS = 45_000L;
 
     private static final long CLIENT_ID = new java.security.SecureRandom().nextLong() >>> 1;

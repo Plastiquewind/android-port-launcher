@@ -64,6 +64,25 @@ final class Work {
 
         int permille() { return (int) (total > 0 ? Math.min(1000, done * 1000 / total) : 0); }
 
+        /* What a job that tells its own story overrides; the others are drawn alike. */
+
+        /** The Game files card is drawn by the feature the job belongs to (ExtraCard.filesInstead), its end included. */
+        boolean ownCard() { return false; }
+        /** The notification's title and line while the job runs. */
+        String heading(Context context) { return title; }
+        String line(Context context) { return progressText(context).replace('\n', ' '); }
+        /** Nothing moves for now: no bar. */
+        boolean waiting() { return false; }
+        /** The CPU may sleep meanwhile. */
+        boolean sleeps() { return false; }
+        /** The notification's button, null for none, and what it does. */
+        String action(Context context) { return null; }
+        void act() { }
+        /** Android allows the service no more time today. */
+        void timeUp() { }
+        /** The notification after a job that ended well while the launcher was not open: title and line. */
+        String[] ended(Context context) { return new String[] {title, Texts.t(context, Texts.DONE)}; }
+
         String progressText(Context context) {
             return meter.describe(Texts.language(context), section == Texts.TEXTURES, done, total, itemsDone, itemsTotal);
         }
@@ -102,6 +121,8 @@ final class Work {
     public static final class WorkService extends Service {
         static final String CHANNEL = "work";
         private static final int ONGOING = 1, RESULT = 2;
+        private static final String ACT = "launcher.work.act";
+        private static final long WAKE_MS = 6 * 60 * 60 * 1000L;
         private final Handler handler = new Handler(Looper.getMainLooper());
         private PowerManager.WakeLock wake;
 
@@ -111,13 +132,22 @@ final class Work {
             channel(this);
             Job job = current;
             Notification n = notification(job, true);
-            if (Build.VERSION.SDK_INT >= 29) startForeground(ONGOING, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
-            else startForeground(ONGOING, n);
+            try {
+                if (Build.VERSION.SDK_INT >= 29) startForeground(ONGOING, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+                else startForeground(ONGOING, n);
+            } catch (IllegalStateException e) {   /* the day's time for such services is used up */
+                android.util.Log.w("Launcher", "work service: " + e);
+                if (job != null) job.timeUp();
+                handler.removeCallbacks(tick);
+                stopSelf();
+                return START_NOT_STICKY;
+            }
+            if (intent != null && ACT.equals(intent.getAction()) && job != null && !job.finished) job.act();
             if (wake == null) {
                 PowerManager power = (PowerManager) getSystemService(POWER_SERVICE);
                 wake = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "launcher:work");
                 wake.setReferenceCounted(false);
-                wake.acquire(6 * 60 * 60 * 1000L);
+                wake.acquire(WAKE_MS);
             }
             handler.removeCallbacks(tick);
             handler.post(tick);
@@ -131,15 +161,29 @@ final class Work {
                 if (job == null || job.finished) {
                     if (job != null && !LauncherActivity.visible && job.failure == null)
                         manager.notify(RESULT, notification(job, false));
-                    if (wake != null) wake.release();
+                    if (wake != null && wake.isHeld()) wake.release();
                     stopForeground(STOP_FOREGROUND_REMOVE);
                     stopSelf();
                     return;
+                }
+                if (wake != null && job.sleeps() == wake.isHeld()) {
+                    if (wake.isHeld()) wake.release();
+                    else wake.acquire(WAKE_MS);
                 }
                 manager.notify(ONGOING, notification(job, true));
                 handler.postDelayed(this, 1000);
             }
         };
+
+        /** Android 15 limits the time of such services in the background and calls this; the platform the launcher is
+         *  compiled against may be older, so there is no @Override. A service that stays then is ended with its app. */
+        public void onTimeout(int id, int type) {
+            Job job = current;
+            if (job != null && !job.finished) job.timeUp();
+            handler.removeCallbacks(tick);
+            stopForeground(STOP_FOREGROUND_REMOVE);
+            stopSelf();
+        }
 
         @Override public void onDestroy() {
             handler.removeCallbacks(tick);
@@ -159,12 +203,15 @@ final class Work {
             Notification.Builder b = new Notification.Builder(this, CHANNEL).setContentIntent(tap).setOnlyAlertOnce(true)
                 .setSmallIcon(icon(this, ongoing)).setOngoing(ongoing);
             if (job == null) return b.setContentTitle(Spec.get(this).label).build();
-            b.setContentTitle(job.title);
             if (ongoing) {
-                b.setContentText(job.progressText(this).replace('\n', ' '))
-                    .setProgress(1000, job.permille(), job.total <= 0);
+                b.setContentTitle(job.heading(this)).setContentText(job.line(this));
+                if (!job.waiting()) b.setProgress(1000, job.permille(), job.total <= 0);
+                String action = job.action(this);
+                if (action != null) b.addAction(new Notification.Action.Builder(null, action, PendingIntent.getService(this, 0,
+                    new Intent(this, WorkService.class).setAction(ACT), PendingIntent.FLAG_IMMUTABLE)).build());
             } else {
-                b.setContentText(Texts.t(this, Texts.DONE)).setAutoCancel(true);
+                String[] ended = job.ended(this);
+                b.setContentTitle(ended[0]).setContentText(ended[1]).setAutoCancel(true);
             }
             if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
             return b.build();

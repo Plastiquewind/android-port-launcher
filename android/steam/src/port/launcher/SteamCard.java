@@ -33,6 +33,7 @@ import com.google.zxing.BarcodeFormat;
 import com.google.zxing.WriterException;
 import com.google.zxing.common.BitMatrix;
 import com.google.zxing.qrcode.QRCodeWriter;
+import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -63,6 +64,7 @@ final class SteamCard extends ExtraCard {
     private boolean unreachable;   /* the last sync got no answer: not kept, the next one may */
     private SignInDialog dialog;
     private AlertDialog question;
+    private final SteamDownloadCard download;
 
     SteamCard(Activity activity, Ui ui, JSONObject steam) {
         this.activity = activity;
@@ -71,6 +73,7 @@ final class SteamCard extends ExtraCard {
         saves = SteamAfterPlay.saves(steam);
         account = new SteamAccount(activity);
         record = SteamSync.record(activity, saves);
+        download = new SteamDownloadCard((LauncherActivity) activity, ui, app, steam, this);
     }
 
     @Override void attach(LinearLayout holder) {
@@ -101,13 +104,22 @@ final class SteamCard extends ExtraCard {
         if (starting != null) starting.abandon();
         if (dialog != null) dialog.close();
         if (question != null) question.dismiss();
+        download.close();
         stop();
         handler.removeCallbacksAndMessages(null);
     }
 
+    @Override boolean filesInstead(LinearLayout card, Spec.Distribution d) { return download.instead(card, d); }
+    @Override View[] filesOffer(Spec.Distribution d, List<Spec.Part> missing, boolean idle) { return download.offer(d, missing, idle); }
+    @Override void tick() { download.tick(); }
+    @Override void ready() { download.ready(); }
+    @Override void picked(File folder) { download.picked(folder); }
+
     /* --------------------------------------------------------------- card */
 
-    private void show() {
+    SteamAccount.Status status() { return account.status(); }
+
+    void show() {
         View focused = holder.findFocus();
         Object tag = focused != null ? focused.getTag() : null;
         holder.removeAllViews();
@@ -155,18 +167,8 @@ final class SteamCard extends ExtraCard {
         }
         if (tag == null) return;
         View next = holder.findViewWithTag(tag);
-        if (next == null) next = firstButton(holder);
+        if (next == null) next = LauncherActivity.firstButton(holder);
         if (next != null) next.requestFocus();
-    }
-
-    /** A gamepad's focus stays on the card when the button it was on is gone. */
-    private static View firstButton(ViewGroup group) {
-        for (int i = 0; i < group.getChildCount(); ++i) {
-            View v = group.getChildAt(i);
-            View found = v instanceof ViewGroup ? firstButton((ViewGroup) v) : v.isFocusable() ? v : null;
-            if (found != null) return found;
-        }
-        return null;
     }
 
     private String t(int id) { return SteamTexts.t(activity, id); }
@@ -393,7 +395,7 @@ final class SteamCard extends ExtraCard {
     }
 
     /* A new window can start in touch mode although the launcher is steered with a gamepad. */
-    private void focus(View view) {
+    void focus(View view) {
         if (!holder.isInTouchMode()) view.setFocusableInTouchMode(true);
         view.post(view::requestFocus);
     }
@@ -515,9 +517,12 @@ final class SteamCard extends ExtraCard {
             }));
     }
 
-    private void signIn() {
+    private void signIn() { signIn(this::syncNow); }
+
+    /** then: what the player signs in for. */
+    void signIn(Runnable then) {
         if (task != null || dialog != null || starting != null) return;
-        dialog = new SignInDialog();
+        dialog = new SignInDialog(then);
         dialog.begin();
     }
 
@@ -531,11 +536,13 @@ final class SteamCard extends ExtraCard {
             }
         };
         private final AlertDialog window;
+        private final Runnable then;
         private String link;       /* the code on the screen; null: words in its place */
         private int words = SteamTexts.GETTING_CODE;
         private Runnable again;
 
-        SignInDialog() {
+        SignInDialog(Runnable then) {
+            this.then = then;
             window = ui.dialog().setTitle(t(SteamTexts.DIALOG)).setView(content)
                 .setNegativeButton(Texts.t(activity, Texts.CANCEL), null).setPositiveButton(" ", null).create();
             window.setCanceledOnTouchOutside(false);
@@ -576,12 +583,13 @@ final class SteamCard extends ExtraCard {
             }, error -> failed(error instanceof TimeoutException ? SteamTexts.NOT_APPROVED : SteamTexts.NO_CONNECTION));
         }
 
-        /** The card takes over with the first sync, which also asks for the name and the licence. */
+        /** What follows, a sync or the question about the download, also asks for the name and the licence. */
         private void approved() {
             dialog = null;   /* before dismissing, whose listener would stop the question */
             task = null;
             window.dismiss();
-            syncNow();
+            show();
+            then.run();
         }
 
         private void failed(int why) {

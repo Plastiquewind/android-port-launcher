@@ -115,12 +115,16 @@ final class SteamSync {
             CloudSync.Result found = null;
             boolean bad = false;
             try {
-                SteamSession opened = new SteamSession(new SteamAccount(context).region());
+                SteamSession.enter(this::stopped);
                 try {
-                    synchronized (this) { session = opened; }
-                    found = talk(opened);
-                }
-                finally { opened.close(); }
+                    pass(() -> { });
+                    SteamSession opened = new SteamSession(new SteamAccount(context).region());
+                    try {
+                        synchronized (this) { session = opened; }
+                        found = talk(opened);
+                    }
+                    finally { opened.close(); }
+                } finally { SteamSession.leave(); }
             } catch (Throwable e) {   /* errors of the library too: the launcher goes on without Steam */
                 bad = true;
                 /* Only the kind: a message of the library could name the account. */

@@ -67,6 +67,7 @@ public final class SteamSelfcheck {
         failures += download[1];
         crypto();
         texts();
+        record(folder);
         System.out.println("Steam: " + checks + " checks, " + failures + " failed");
         System.exit(failures == 0 ? 0 : 1);
     }
@@ -224,6 +225,72 @@ public final class SteamSelfcheck {
         check(!"platform.AES".equals(merged.getService("Cipher", "AES").getClassName()), "ciphers come from the packaged provider");
         check(merged.getServices().stream().anyMatch(s -> "BKS".equals(s.getAlgorithm())), "the list names them too");
         check(merged.getService("Cipher", "RSA") != null && merged.getService("MessageDigest", "SHA-1") != null, "all that the protocol uses");
+    }
+
+    /** What the launcher remembers of a download of the game. */
+    private static void record(File folder) {
+        final File target = new File(folder, "Games/One");
+        SteamDownload.Record none = SteamDownload.Record.read(folder);
+        check(none.mode == SteamDownload.Record.Mode.NONE && !none.open(), "nothing is on its way at first");
+        SteamDownload.Record.start(folder, "main/game", target, false, null);
+        SteamDownload.Record.progress(folder, 70, 100, 25);
+        SteamDownload.Record run = SteamDownload.Record.read(folder);
+        check(run.mode == SteamDownload.Record.Mode.RUNNING && run.open() && run.part.equals("main/game") && run.target.equals(target)
+            && run.done == 70 && run.total == 100 && run.toFetch == 25, "a download that runs");
+        SteamDownload.Record.failed(folder, Failure.FULL, new Failure(Failure.FULL, null, 30, 7));
+        SteamDownload.Record full = SteamDownload.Record.read(folder);
+        check(full.mode == SteamDownload.Record.Mode.FAILED && full.open() && full.code == Failure.FULL && full.required == 30
+            && full.available == 7 && full.failure().code == Failure.FULL && full.done == 70, "a full device");
+        SteamDownload.Record.set(folder, SteamDownload.Record.Mode.KEPT);
+        SteamDownload.Record kept = SteamDownload.Record.read(folder);
+        check(kept.mode == SteamDownload.Record.Mode.KEPT && !kept.open() && kept.code == 0 && kept.required == -1 && kept.done == 70,
+            "given up, but kept: the failure is forgotten, the bytes are not");
+        SteamDownload.Record.start(folder, "main/game", target, false, null);
+        check(SteamDownload.Record.read(folder).done == 70, "the same download goes on from there");
+        SteamDownload.Record.start(folder, "main/game", new File(folder, "Games/Two"), true, null);
+        check(SteamDownload.Record.read(folder).done == 0, "another folder starts from nothing");
+        check(SteamDownload.Record.read(folder).replace && SteamDownload.Record.read(folder).leftover == null, "agreed to replace; what runs is not a leftover");
+        SteamDownload.Record.set(folder, SteamDownload.Record.Mode.KEPT);
+        SteamDownload.Record.start(folder, "main/game", target, false, new File(folder, "Games/Two"));
+        check(new File(folder, "Games/Two").equals(SteamDownload.Record.read(folder).leftover) && !SteamDownload.Record.read(folder).replace,
+            "files that were kept elsewhere are remembered until they are deleted");
+        SteamDownload.Record.start(folder, "main/game", target, false, null);
+        check(SteamDownload.Record.read(folder).leftover != null, "also over a restart");
+        SteamDownload.Record.tidied(folder);
+        check(SteamDownload.Record.read(folder).leftover == null, "and then forgotten");
+        SteamDownload.Record.start(folder, "main/game", target, true, null);
+        SteamDownload.Record.start(folder, "main/game", target, false, null);
+        check(!SteamDownload.Record.read(folder).replace, "a yes to replacing is not kept for the next time");
+        SteamDownload.Record.set(folder, SteamDownload.Record.Mode.KEPT);
+        SteamDownload.Record.start(folder, "main/game", new File(folder, "Games/Three"), false, null);
+        check(SteamDownload.Record.read(folder).leftover == null, "kept files are not deleted without a yes");
+        SteamDownload.Record.start(folder, "main/game", target, false, null);
+        State.update(folder, SteamDownload.Record.FILE, values -> values.setProperty("mode", "SOMETHING"));
+        check(!SteamDownload.Record.read(folder).open(), "an unknown state is none");
+        SteamDownload.Record.start(folder, "main/game", target, false, null);
+        File work = new File(target.getPath() + Download.FOLDER, "files");
+        check(work.mkdirs() && Download.begun(target), "files of a download");
+        SteamDownload.delete(folder, target);
+        check(!Download.begun(target) && SteamDownload.Record.read(folder).mode == SteamDownload.Record.Mode.NONE, "deleted with its record");
+
+        SteamDownload.Record.start(folder, "main/game", target, false, null);
+        File blocked = new File(folder, "steam-download.tmp");
+        check(blocked.mkdir(), "nothing can be written, as on a full device");
+        SteamDownload.Record.failed(folder, Failure.FULL, new Failure(Failure.FULL, null, 30, 0));
+        check(SteamDownload.Record.read(folder).code == Failure.FULL && "RUNNING".equals(State.read(folder, SteamDownload.Record.FILE).getProperty("mode")),
+            "the player is told all the same");
+        check(blocked.delete(), "there is space again");
+        SteamDownload.Record.progress(folder, 5, 100, 90);
+        SteamDownload.Record written = SteamDownload.Record.read(folder);
+        check(written.code == Failure.FULL && written.done == 5 && "FAILED".equals(State.read(folder, SteamDownload.Record.FILE).getProperty("mode")),
+            "and it is written later");
+        SteamDownload.Record.clear(folder);
+
+        SteamDepot.Plan plan = new SteamDepot.Plan();
+        plan.size = 200;
+        plan.packed = 180;
+        check(SteamDownload.toFetch(plan, 0) == 180 && SteamDownload.toFetch(plan, 100) == 90 && SteamDownload.toFetch(plan, 200) == 0
+            && SteamDownload.toFetch(null, 0) == 0, "what is still to come over the network");
     }
 
     private static void texts() {
