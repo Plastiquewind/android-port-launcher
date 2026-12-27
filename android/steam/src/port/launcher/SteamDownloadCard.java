@@ -320,7 +320,7 @@ final class SteamDownloadCard {
             else if (record.code == SteamDownload.Record.SIGNED_OUT) why = t(SteamTexts.SIGN_IN_TO_GO_ON);
             else if (record.code == SteamDownload.Record.NOT_OWNED) why = notOwner(d);
             else if (record.code == SteamDownload.Record.REPLACES) why = t(SteamTexts.FOLDER_FILLED);
-            else if (version) why = t(SteamTexts.OTHER_VERSION_WHY);
+            else if (version) why = t(SteamTexts.OTHER_VERSION_CARD);   /* folder and ZIP come back with Cancel */
             else why = failure(record.failure());
             box.addView(ui.label(why, 13, version || record.code == SteamDownload.Record.REPLACES ? Ui.WARNING : ui.error));
             if (version) button = SteamTexts.GET_ANYWAY;

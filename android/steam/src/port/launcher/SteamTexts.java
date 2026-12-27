@@ -23,8 +23,8 @@ final class SteamTexts {
         MOBILE_WHY = 87, WAIT_FOR_WIFI = 88, USE_MOBILE = 89, STOP_ASK = 90, STOP_WHY = 91, DELETE_THEM = 92,
         STOP_KEEP = 93, KEEP_ON = 94, NOT_OWNER = 95, NOT_OWNER_WHY = 96, THIS_ACCOUNT = 97, SPACE_WHY = 98,
         GAME_READY = 99, TAP_TO_OPEN = 100, SIGN_IN_TO_GO_ON = 101, UNUSABLE = 102, GIVES_UP = 103, FOLDER_FILLED = 104,
-        OTHER_VERSION = 105, OTHER_VERSION_WHY = 106, GET_ANYWAY = 107;
-    static final int LAST = GET_ANYWAY;
+        OTHER_VERSION = 105, OTHER_VERSION_WHY = 106, GET_ANYWAY = 107, OTHER_VERSION_CARD = 108;
+    static final int LAST = OTHER_VERSION_CARD;
 
     static final String[][] TEXTS = {
         {"Steam Cloud", "Steam Cloud", "Steam Cloud", "Steam Cloud"},
@@ -321,6 +321,10 @@ final class SteamTexts {
             "Dieser Port wurde mit einer früheren Version getestet. Die neue startet vielleicht nicht oder hat Fehler. Du kannst sie trotzdem herunterladen oder einen Ordner oder ein ZIP-Archiv mit der getesteten Version verwenden.",
             "Ten port testowano z wcześniejszą wersją. Nowa może się nie uruchomić lub działać z błędami. Możesz ją mimo to pobrać albo użyć folderu lub archiwum ZIP z przetestowaną wersją."},
         {"Download anyway", "Всё равно скачать", "Trotzdem laden", "Pobierz mimo to"},
+        {"This port was tested with an earlier one. The new version may not start or may have faults. You can download it anyway, or cancel and use a folder or ZIP archive with the tested version.",
+            "Этот порт проверялся на более ранней версии. Новая может не запуститься или работать с ошибками. Её всё равно можно скачать, или отмените загрузку и укажите папку или ZIP-архив с проверенной версией.",
+            "Dieser Port wurde mit einer früheren Version getestet. Die neue startet vielleicht nicht oder hat Fehler. Du kannst sie trotzdem herunterladen oder abbrechen und einen Ordner oder ein ZIP-Archiv mit der getesteten Version verwenden.",
+            "Ten port testowano z wcześniejszą wersją. Nowa może się nie uruchomić lub działać z błędami. Możesz ją mimo to pobrać albo anulować pobieranie i użyć folderu lub archiwum ZIP z przetestowaną wersją."},
     };
 
     private SteamTexts() { }
