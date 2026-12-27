@@ -10,6 +10,8 @@ import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
 import java.util.Base64;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Properties;
 import javax.crypto.BadPaddingException;
 import javax.crypto.Cipher;
@@ -19,11 +21,11 @@ import javax.crypto.spec.GCMParameterSpec;
 
 /** What the launcher keeps of a Steam sign-in, in files/launcher/steam.properties: the sign-in itself (account name and
  *  token) encrypted with a key that the Android Keystore holds and never hands out, and beside it what the card shows.
- *  Neither the game nor the diagnostic report reads it. */
+ *  The game is told the public name and the account's number, nothing else; the diagnostic report reads none of it. */
 final class SteamAccount {
     static final String FILE = "steam";
     private static final String ALIAS = "launcher.steam", STORE = "AndroidKeyStore", LOGIN = "login", NAME = "name", OWNS = "owns",
-        ENDED = "ended", REGION = "region";
+        ENDED = "ended", REGION = "region", ID = "id";
     private static final int NONCE_BYTES = 12, TAG_BITS = 128;
 
     /** Where the key is: the Keystore on a device, memory in the tests. */
@@ -82,6 +84,25 @@ final class SteamAccount {
     void region(int region) {
         if (region <= 0 || region == region()) return;
         State.update(folder, FILE, values -> { if (values.containsKey(LOGIN)) values.setProperty(REGION, Integer.toString(region)); });
+    }
+
+    /** The account's public number (SteamID64), from the last log-on. */
+    void id(String id) {
+        if (id.isEmpty() || id.equals(State.read(folder, FILE).getProperty(ID))) return;
+        State.update(folder, FILE, values -> { if (values.containsKey(LOGIN)) values.setProperty(ID, id); });
+    }
+
+    /** For the game's own Steam functions: who plays, as the last log-on answered, so also without a network. Both are
+     *  empty when signed out or not known yet. */
+    static Map<String, String> environment(Context context) { return environment(State.folder(context)); }
+
+    static Map<String, String> environment(File folder) {
+        Properties values = State.read(folder, FILE);
+        boolean signedIn = values.containsKey(LOGIN);
+        Map<String, String> told = new HashMap<>();
+        told.put("PORT_STEAM_NAME", signedIn ? values.getProperty(NAME, "") : "");
+        told.put("PORT_STEAM_ID", signedIn ? values.getProperty(ID, "") : "");
+        return told;
     }
 
     private static void describe(Properties values, String name, Boolean owns) {

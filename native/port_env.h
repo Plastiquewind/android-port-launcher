@@ -18,6 +18,8 @@
  *                            With a renderer of kind panvk: the player's PanVK driver, if any
  *   PORT_UPDATE_VERSION      a newer port release the launcher found (its versionName), else absent
  *   PORT_UPDATE_PAGE         its release page
+ *   PORT_STEAM_NAME          with app.steam: the public name of the Steam account that is signed in, UTF-8;
+ *   PORT_STEAM_ID            its SteamID64 in decimal. Both empty when signed out or not known yet
  *
  * Ids and keys are upper-cased. */
 #ifndef PORT_ENV_H

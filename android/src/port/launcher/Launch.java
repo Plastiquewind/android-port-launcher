@@ -279,6 +279,7 @@ public final class Launch {
         /* Empty for the port's own Turnip driver: an earlier start's choice must not linger. */
         File turnip = TurnipDriver.chosen(activity);
         set("PORT_TURNIP_DRIVER", turnip != null ? turnip.getAbsolutePath() : "");
+        for (Map.Entry<String, String> told : ExtraCard.environment(activity, spec).entrySet()) set(told.getKey(), told.getValue());
         Updates.Info update = Updates.available(activity);
         if (update != null) {
             set("PORT_UPDATE_VERSION", update.versionName);

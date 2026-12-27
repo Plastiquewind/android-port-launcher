@@ -4,6 +4,8 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.widget.LinearLayout;
+import java.util.Collections;
+import java.util.Map;
 import org.json.JSONObject;
 
 /** A card of an optional feature on the Game page. The feature's sources are only in the APK of a game whose port.json
@@ -21,6 +23,20 @@ abstract class ExtraCard {
     /** Play was pressed, or the game asked for its start: true when the card takes over and runs go itself, once and only
      *  while the launcher is in front, or not at all when the player goes back. */
     boolean beforePlay(Runnable go) { return false; }
+
+    /** What a card tells the game: PORT_* variables, none without app.steam. */
+    @SuppressWarnings("unchecked")
+    static Map<String, String> environment(Context context, Spec spec) {
+        JSONObject app = spec.json.optJSONObject("app");
+        if (app == null || !app.has("steam")) return Collections.emptyMap();
+        try {
+            return (Map<String, String>) Class.forName(ExtraCard.class.getName().replace("ExtraCard", "SteamAccount"))
+                .getDeclaredMethod("environment", Context.class).invoke(null, context.getApplicationContext());
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException failed) {
+            Work.warn("app.steam: " + failed, failed);
+            return Collections.emptyMap();
+        }
+    }
 
     /** In the game's process, when it starts: what a card has to do after the game. Never stands in the game's way. */
     static void gameStarted(Context context, Spec spec) {

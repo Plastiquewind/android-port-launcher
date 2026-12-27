@@ -205,7 +205,9 @@ if (launch != null && launch.overlayMenu()) {
 
 - `native/port_env.h` lists what the game process receives: `PORT_DISTRIBUTION`, `PORT_VERSION_NAME`/`CODE`,
   `PORT_LANGUAGE`, `PORT_RENDERER`, `PORT_SKIP_INTRO`, `PORT_PART_<ID>`, `PORT_OPTION_<KEY>`, `PORT_TURNIP_DRIVER`
-  (the player's own Turnip library, a full path; empty for the bundled one), `PORT_UPDATE_VERSION`/`PAGE`, and for
+  (the player's own Turnip library, a full path; empty for the bundled one), `PORT_UPDATE_VERSION`/`PAGE`, with `app.steam`
+  `PORT_STEAM_NAME` and `PORT_STEAM_ID` (the public name and SteamID64 of the last sign-in, for the game's own Steam
+  functions; both empty when signed out or not known yet, never the login name or a token), and for
   a part played from a stored ZIP `PORT_MOUNT_<ID>` (the index) and `PORT_MOUNT_FD_<ID>` (an open descriptor).
   Every part folder gets an empty `.nomedia` file (when it is unpacked, and at each start for folders installed
   earlier), so the game's own images do not show up in the device's gallery.

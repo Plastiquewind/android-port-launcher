@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
@@ -126,6 +127,8 @@ public final class SteamSelfcheck {
         check(!other.isAlive(), "closing the session ends the search");
     }
 
+    private static String told(File folder) { return new TreeMap<>(SteamAccount.environment(folder)).toString(); }
+
     private static void account(File folder) throws IOException {
         MemoryKeys keys = new MemoryKeys();
         SteamAccount account = new SteamAccount(folder, keys);
@@ -150,6 +153,10 @@ public final class SteamSelfcheck {
         account.answered("", true);
         check("Name".equals(account.status().name), "an unknown name keeps the known one");
 
+        check("{PORT_STEAM_ID=, PORT_STEAM_NAME=Name}".equals(told(folder)), "the game is told the name, the number not before a log-on: " + told(folder));
+        account.id("76561190000000001");
+        account.id("");
+        check("{PORT_STEAM_ID=76561190000000001, PORT_STEAM_NAME=Name}".equals(told(folder)), "the game is told the name and the number only");
         check(account.region() == 0, "no region before a log-on");
         account.region(172);
         account.region(0);
@@ -180,7 +187,9 @@ public final class SteamSelfcheck {
         account.save(login, "Name", true);
         keys.key = null;
         account.region(172);
+        account.id("76561190000000001");
         check(account.login() == null && account.status().ended && account.region() == 0, "without its key the sign-in is over");
+        check("{PORT_STEAM_ID=, PORT_STEAM_NAME=}".equals(told(folder)), "signed out, the game is told nobody");
 
         account.save(login, "Name", true);
         check(!account.status().ended, "signing in again clears that");

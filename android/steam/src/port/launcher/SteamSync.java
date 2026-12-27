@@ -151,7 +151,7 @@ final class SteamSync {
                 pass(account::end);
                 return null;
             }
-            pass(() -> account.region(steam.region()));
+            pass(() -> { account.region(steam.region()); account.id(steam.accountId()); });
             String name = steam.displayName();
             /* Before the game starts time is short, so a licence seen earlier counts. */
             boolean owns = !send && Boolean.TRUE.equals(account.status().owns) || steam.owns(app);
