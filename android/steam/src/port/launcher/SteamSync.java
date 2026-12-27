@@ -115,7 +115,7 @@ final class SteamSync {
             CloudSync.Result found = null;
             boolean bad = false;
             try {
-                SteamSession opened = new SteamSession();
+                SteamSession opened = new SteamSession(new SteamAccount(context).region());
                 try {
                     synchronized (this) { session = opened; }
                     found = talk(opened);
@@ -151,6 +151,7 @@ final class SteamSync {
                 pass(account::end);
                 return null;
             }
+            pass(() -> account.region(steam.region()));
             String name = steam.displayName();
             /* Before the game starts time is short, so a licence seen earlier counts. */
             boolean owns = !send && Boolean.TRUE.equals(account.status().owns) || steam.owns(app);

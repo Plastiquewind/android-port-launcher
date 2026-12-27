@@ -2,11 +2,13 @@ package port.launcher;
 
 import in.dragonbra.javasteam.enums.ELicenseFlags;
 import in.dragonbra.javasteam.enums.EResult;
+import in.dragonbra.javasteam.networking.steam3.ProtocolTypes;
 import in.dragonbra.javasteam.steam.authentication.AuthPollResult;
 import in.dragonbra.javasteam.steam.authentication.AuthSessionDetails;
 import in.dragonbra.javasteam.steam.authentication.AuthenticationException;
 import in.dragonbra.javasteam.steam.authentication.QrAuthSession;
 import in.dragonbra.javasteam.steam.authentication.SteamAuthentication;
+import in.dragonbra.javasteam.steam.discovery.ServerQuality;
 import in.dragonbra.javasteam.steam.handlers.steamapps.License;
 import in.dragonbra.javasteam.steam.handlers.steamapps.PICSProductInfo;
 import in.dragonbra.javasteam.steam.handlers.steamapps.PICSRequest;
@@ -21,10 +23,12 @@ import in.dragonbra.javasteam.steam.steamclient.SteamClient;
 import in.dragonbra.javasteam.steam.steamclient.callbackmgr.CallbackManager;
 import in.dragonbra.javasteam.steam.steamclient.callbacks.ConnectedCallback;
 import in.dragonbra.javasteam.steam.steamclient.callbacks.DisconnectedCallback;
+import in.dragonbra.javasteam.steam.steamclient.configuration.SteamConfiguration;
 import in.dragonbra.javasteam.types.AsyncJobMultiple;
 import in.dragonbra.javasteam.types.KeyValue;
 import java.io.Closeable;
 import java.io.IOException;
+import java.net.InetSocketAddress;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashSet;
@@ -62,10 +66,11 @@ final class SteamSession implements Closeable {
         }
     }
 
-    private static final int CONNECT_SECONDS = 20, ANSWER_SECONDS = 20, LOG_ON_ATTEMPTS = 5, CONNECT_ATTEMPTS = 3;
+    private static final int CONNECT_SECONDS = 6, ANSWER_SECONDS = 20, LOG_ON_ATTEMPTS = 5, SIGN_IN_ATTEMPTS = 3,
+        CONNECT_ATTEMPTS = 8, QUICK_ATTEMPTS = 6;
     /** Tells this client apart from a Steam client on a PC behind the same address, which it would log off otherwise. */
     private static final int LOGIN_ID = 0x504C4E43;
-    private static final long PAUSE_MS = 2000L;
+    private static final long PAUSE_MS = 2000L, NEXT_SERVER_MS = 200L, ENDED_MS = 1000L, REACH_MS = 45_000L;
 
     private static final long CLIENT_ID = new java.security.SecureRandom().nextLong() >>> 1;
     private final SteamClient client;
@@ -76,14 +81,23 @@ final class SteamSession implements Closeable {
     private final CompletableFuture<String> name = new CompletableFuture<>();
     private volatile Future<?> waiting;
     private volatile boolean closed;
+    private volatile int region;
 
-    SteamSession() {
+    SteamSession() { this(0); }
+
+    /** With the region (Steam's "cell") that an earlier log-on was told, 0 when there is none: without it Steam guesses, and
+     *  often names servers on another continent. */
+    SteamSession(int region) {
+        this.region = region;
         SteamCrypto.install();
-        client = new SteamClient();
+        client = new SteamClient(SteamConfiguration.create(b -> b.withCellID(region)));
         final CallbackManager manager = new CallbackManager(client);
         manager.subscribe(ConnectedCallback.class, c -> connected.complete(true));
         manager.subscribe(DisconnectedCallback.class, c -> connected.complete(false));
-        manager.subscribe(LoggedOnCallback.class, c -> loggedOn.complete(c.getResult()));
+        manager.subscribe(LoggedOnCallback.class, c -> {
+            if (c.getResult() == EResult.OK && c.getCellID() > 0) this.region = c.getCellID();
+            loggedOn.complete(c.getResult());
+        });
         manager.subscribe(LicenseListCallback.class, c -> { if (c.getResult() == EResult.OK) licences.complete(c.getLicenseList()); });
         manager.subscribe(AccountInfoCallback.class, c -> name.complete(c.getPersonaName()));
         pump = new Thread(() -> { while (!closed) manager.runWaitCallbacks(500L); }, "steam-callbacks");
@@ -99,28 +113,30 @@ final class SteamSession implements Closeable {
         long deadline = now() + timeoutMs;
         int failures = 0;
         while (left(deadline) > 0) {
-            if (connect(deadline)) {
-                boolean shown = false;
-                try {
-                    AuthSessionDetails details = new AuthSessionDetails();
-                    details.deviceFriendlyName = deviceName;
-                    details.persistentSession = true;
-                    QrAuthSession session = await(new SteamAuthentication(client).beginAuthSessionViaQR(details), ANSWER_SECONDS * 1000L);
-                    codes.onCode(session.getChallengeUrl());
-                    shown = true;
-                    failures = 0;
-                    session.setChallengeUrlChanged(s -> codes.onCode(s.getChallengeUrl()));
-                    AuthPollResult result = await(session.pollingWaitForResult(), Math.max(1L, left(deadline)));
-                    return new Login(result.getAccountName(), result.getRefreshToken());
-                } catch (AuthenticationException | ExecutionException | CancellationException | TimeoutException dropped) {
-                    checkOpen();
-                    if (left(deadline) <= 0) break;
-                    client.disconnect();
-                    if (shown) codes.onCode(null);
-                    else ++failures;
-                }
-            } else ++failures;
-            if (failures >= CONNECT_ATTEMPTS) throw new IOException("Steam cannot be reached");
+            if (!reach(deadline)) {
+                if (left(deadline) <= 0) break;
+                throw new IOException("Steam cannot be reached");
+            }
+            boolean shown = false;
+            try {
+                AuthSessionDetails details = new AuthSessionDetails();
+                details.deviceFriendlyName = deviceName;
+                details.persistentSession = true;
+                QrAuthSession session = await(new SteamAuthentication(client).beginAuthSessionViaQR(details), ANSWER_SECONDS * 1000L);
+                codes.onCode(session.getChallengeUrl());
+                shown = true;
+                failures = 0;
+                session.setChallengeUrlChanged(s -> codes.onCode(s.getChallengeUrl()));
+                AuthPollResult result = await(session.pollingWaitForResult(), Math.max(1L, left(deadline)));
+                return new Login(result.getAccountName(), result.getRefreshToken());
+            } catch (AuthenticationException | ExecutionException | CancellationException | TimeoutException dropped) {
+                checkOpen();
+                if (left(deadline) <= 0) break;
+                client.disconnect();
+                if (shown) codes.onCode(null);
+                else ++failures;
+            }
+            if (failures >= SIGN_IN_ATTEMPTS) throw new IOException("Steam cannot be reached");
             pause(deadline);
         }
         throw new TimeoutException("no approval in the Steam app");
@@ -143,10 +159,9 @@ final class SteamSession implements Closeable {
 
     private void logOn(Request request) throws IOException, InterruptedException {
         EResult last = null;
-        int failures = 0;
-        for (int attempt = 0; attempt < LOG_ON_ATTEMPTS && failures < CONNECT_ATTEMPTS; ++attempt) {
+        for (int attempt = 0; attempt < LOG_ON_ATTEMPTS; ++attempt) {
             if (attempt > 0) { client.disconnect(); pause(Long.MAX_VALUE); }
-            if (!connect(Long.MAX_VALUE)) { ++failures; continue; }
+            if (!reach(Long.MAX_VALUE)) throw new IOException("Steam cannot be reached");
             loggedOn = new CompletableFuture<>();
             request.send(client.getHandler(SteamUser.class));
             try { last = await(loggedOn, ANSWER_SECONDS * 1000L); }
@@ -170,6 +185,9 @@ final class SteamSession implements Closeable {
 
     /** The logged-on account's number, to tell one account from another. */
     String accountId() { return Long.toString(client.getHandler(SteamUser.class).getSteamID().convertToUInt64()); }
+
+    /** The region Steam gave this connection at log-on, for the next session. */
+    int region() { return region; }
 
     /** Names this sign-in to the cloud service, which keeps apart what several clients of an account do. */
     long clientId() { return CLIENT_ID; }
@@ -218,6 +236,19 @@ final class SteamSession implements Closeable {
         return true;
     }
 
+    /** Connects to one of the servers Steam names. It sometimes names servers first that drop every other connection at
+     *  once; the library remembers those, so the next one is tried without a wait: a player may be waiting to play. The last
+     *  attempts wait longer, for a network that is only just coming back. */
+    private boolean reach(long deadline) throws IOException, InterruptedException {
+        long end = Math.min(deadline, now() + REACH_MS);
+        for (int attempt = 0; attempt < CONNECT_ATTEMPTS && left(end) > 0; ++attempt) {
+            if (attempt >= QUICK_ATTEMPTS) pause(end);
+            else if (attempt > 0) Thread.sleep(NEXT_SERVER_MS);
+            if (connect(end)) return true;
+        }
+        return false;
+    }
+
     private boolean connect(long deadline) throws IOException, InterruptedException {
         checkOpen();
         if (client.isConnected()) return true;
@@ -226,7 +257,13 @@ final class SteamSession implements Closeable {
         try { return await(connected, Math.max(1L, Math.min(CONNECT_SECONDS * 1000L, left(deadline)))); }
         catch (ExecutionException | CancellationException | TimeoutException none) {
             checkOpen();
+            /* The library passes over a server that drops the connection, but would try one that hangs again. */
+            InetSocketAddress silent = client.getCurrentEndpoint();
+            if (silent != null) client.getServers().tryMark(silent, EnumSet.allOf(ProtocolTypes.class), ServerQuality.BAD);
             client.disconnect();
+            /* The end is reported later, and must not be taken for the end of the next connection. */
+            try { await(connected, ENDED_MS); }
+            catch (ExecutionException | CancellationException | TimeoutException unreported) { checkOpen(); }
             return false;
         }
     }

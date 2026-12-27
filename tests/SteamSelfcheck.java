@@ -1,13 +1,21 @@
 package port.launcher;
 
+import in.dragonbra.javasteam.steam.discovery.ServerRecord;
 import java.io.File;
 import java.io.IOException;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.security.GeneralSecurityException;
 import java.security.KeyStoreException;
 import java.security.Provider;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
@@ -43,7 +51,9 @@ public final class SteamSelfcheck {
 
     public static void main(String[] args) throws Exception {
         File folder = new File(args[0]);
+        names(folder);
         account(folder);
+        servers();
         File clouds = new File(folder, "cloud");
         clouds.mkdirs();
         int[] sync = CloudSyncSelfcheck.run(clouds);
@@ -57,6 +67,63 @@ public final class SteamSelfcheck {
 
     private static String file(File folder) throws IOException {
         return new String(Files.readAllBytes(new File(folder, "steam.properties").toPath()), StandardCharsets.ISO_8859_1);
+    }
+
+    /** A server that takes connections and either drops them at once or never answers; counts them. Each has an address of
+     *  its own (127.0.0.x), since the library judges servers by address, not by port. */
+    private static ServerRecord server(int number, boolean drops, AtomicInteger seen) throws IOException {
+        ServerSocket server = new ServerSocket(0, 50, InetAddress.getByName("127.0.0." + number));
+        Thread thread = new Thread(() -> {
+            List<Socket> open = new ArrayList<>();
+            while (true) {
+                try {
+                    Socket socket = server.accept();
+                    seen.incrementAndGet();
+                    if (drops) socket.close(); else open.add(socket);
+                } catch (IOException closed) { return; }
+            }
+        });
+        thread.setDaemon(true);
+        thread.start();
+        return ServerRecord.createWebSocketServer("server" + number + ":" + server.getLocalPort());
+    }
+
+    /** Names for those servers: looking up the name of a bare address can take many seconds on a PC. */
+    private static void names(File folder) throws IOException {
+        StringBuilder hosts = new StringBuilder();
+        for (int i = 2; i < 20; ++i) hosts.append("127.0.0.").append(i).append(" server").append(i).append('\n');
+        File file = new File(folder, "hosts.txt");
+        Files.write(file.toPath(), hosts.toString().getBytes(StandardCharsets.US_ASCII));
+        System.setProperty("jdk.net.hosts.file", file.getPath());   /* read once, when the first name is looked up */
+    }
+
+    /** Which servers a log-on tries when the first ones named are no good. */
+    private static void servers() throws Exception {
+        AtomicInteger[] dropped = new AtomicInteger[8];
+        List<ServerRecord> dropping = new ArrayList<>();
+        for (int i = 0; i < dropped.length; ++i) dropping.add(server(i + 2, true, dropped[i] = new AtomicInteger()));
+        AtomicInteger silent = new AtomicInteger(), next = new AtomicInteger();
+        List<ServerRecord> hanging = Arrays.asList(server(12, false, silent), server(13, true, next));
+
+        SteamSession second = new SteamSession();
+        second.client().getServers().replaceList(hanging);
+        Thread other = new Thread(() -> { try { second.logOnAnonymous(); } catch (IOException | InterruptedException ended) { } });
+        other.start();
+
+        try (SteamSession session = new SteamSession()) {
+            session.client().getServers().replaceList(dropping);
+            try { session.logOnAnonymous(); check(false, "no server, no log-on"); }
+            catch (IOException expected) { check("Steam cannot be reached".equals(expected.getMessage()), "all servers drop: " + expected.getMessage()); }
+        }
+        int tried = 0;
+        for (AtomicInteger one : dropped) if (one.get() > 0) ++tried;
+        check(tried == dropped.length, "every server that drops the connection is followed by the next: " + tried);
+
+        for (int i = 0; i < 150 && next.get() == 0; ++i) Thread.sleep(100L);
+        check(silent.get() == 1 && next.get() > 0, "a server that never answers is passed over: " + silent + ", " + next);
+        second.close();
+        other.join(5000L);
+        check(!other.isAlive(), "closing the session ends the search");
     }
 
     private static void account(File folder) throws IOException {
@@ -83,6 +150,11 @@ public final class SteamSelfcheck {
         account.answered("", true);
         check("Name".equals(account.status().name), "an unknown name keeps the known one");
 
+        check(account.region() == 0, "no region before a log-on");
+        account.region(172);
+        account.region(0);
+        check(new SteamAccount(folder, keys).region() == 172 && account.login() != null, "the region of a log-on is kept beside the sign-in");
+
         keys.broken = true;
         try { account.login(); check(false, "a Keystore that does not answer is an error"); }
         catch (IOException expected) { check(!expected.getMessage().contains("login_name"), "without the account in it"); }
@@ -107,7 +179,8 @@ public final class SteamSelfcheck {
 
         account.save(login, "Name", true);
         keys.key = null;
-        check(account.login() == null && account.status().ended, "without its key the sign-in is over");
+        account.region(172);
+        check(account.login() == null && account.status().ended && account.region() == 0, "without its key the sign-in is over");
 
         account.save(login, "Name", true);
         check(!account.status().ended, "signing in again clears that");

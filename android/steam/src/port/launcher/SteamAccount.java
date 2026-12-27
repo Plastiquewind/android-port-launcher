@@ -23,7 +23,7 @@ import javax.crypto.spec.GCMParameterSpec;
 final class SteamAccount {
     static final String FILE = "steam";
     private static final String ALIAS = "launcher.steam", STORE = "AndroidKeyStore", LOGIN = "login", NAME = "name", OWNS = "owns",
-        ENDED = "ended";
+        ENDED = "ended", REGION = "region";
     private static final int NONCE_BYTES = 12, TAG_BITS = 128;
 
     /** Where the key is: the Keystore on a device, memory in the tests. */
@@ -74,6 +74,14 @@ final class SteamAccount {
     /** What a later log-on answered; nothing changes when the player has signed out meanwhile. */
     void answered(String name, Boolean owns) {
         State.update(folder, FILE, values -> { if (values.containsKey(LOGIN)) describe(values, name, owns); });
+    }
+
+    /** Steam's number for where the player is, from the last log-on: the next one gets servers nearby. 0: not known. */
+    int region() { return (int) State.getLong(State.read(folder, FILE), REGION, 0); }
+
+    void region(int region) {
+        if (region <= 0 || region == region()) return;
+        State.update(folder, FILE, values -> { if (values.containsKey(LOGIN)) values.setProperty(REGION, Integer.toString(region)); });
     }
 
     private static void describe(Properties values, String name, Boolean owns) {
