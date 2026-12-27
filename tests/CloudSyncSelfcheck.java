@@ -128,7 +128,10 @@ final class CloudSyncSelfcheck {
         check("one".equals(b.read("s0")) && new File(b.saves, "s0").lastModified() == T, "the other device gets it with its time");
         b.play();
         check(b.sync.played() && b.sync.status().unsent, "played since the last sync");
+        check(!b.sync.changed(), "a game that saved nothing has nothing to tell of");
+        check(b.sync.justStarted(b.now + 1000) && !b.sync.justStarted(b.now + 60000) && !b.sync.justStarted(b.now - 1000), "just started");
         b.save("s0", "two", T - 5000);
+        check(b.sync.changed(), "one that saved has");
         b.full(cloud);
         check("two".equals(cloud.text("s0")) && !b.sync.played(), "a changed save is sent even when its clock runs behind");
         a.before(cloud);
@@ -222,7 +225,9 @@ final class CloudSyncSelfcheck {
         check("one".equals(a.read("s1")) && cloud.files.size() == 2, "a save that vanished outside the game comes back");
         a.play();
         a.delete("s1");
+        check(a.sync.changed(), "a save the game deleted is something to tell of");
         a.full(cloud);
+        check(!a.sync.changed(), "until it is sent");
         check(cloud.text("s1") == null && a.read("s1") == null && a.kept(CloudSync.KEPT, "s1").contains("one"), "one the game deleted goes, with a copy here");
         a.save("s1", "one", T);
         a.full(cloud);

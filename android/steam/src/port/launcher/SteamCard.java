@@ -45,6 +45,7 @@ import org.json.JSONObject;
  *  the network, and whatever Steam answers, the game can be played. */
 final class SteamCard extends ExtraCard {
     private static final long APPROVAL_MS = 5 * 60_000L, PLAY_WAIT_MS = 10_000L, MOMENT_MS = 400L, GAME_POLL_MS = 2000L;
+    private static final int NOTIFICATIONS = 57;   /* request code; the launcher does nothing more on the answer */
     private static final String STEAM_APP = "com.valvesoftware.android.steam.community";
 
     private final Activity activity;
@@ -66,8 +67,8 @@ final class SteamCard extends ExtraCard {
     SteamCard(Activity activity, Ui ui, JSONObject steam) {
         this.activity = activity;
         this.ui = ui;
-        app = steam.optInt("appId");
-        saves = steam.optString("saves", "userdata/SteamCloud");
+        app = SteamAfterPlay.app(steam);
+        saves = SteamAfterPlay.saves(steam);
         account = new SteamAccount(activity);
         record = SteamSync.record(activity, saves);
     }
@@ -79,9 +80,20 @@ final class SteamCard extends ExtraCard {
     }
 
     @Override void resume() {
+        SteamAfterPlay.clear(activity);
         show();
+        if (activity.getIntent().getBooleanExtra(SteamAfterPlay.EXTRA_ASK, false)) {   /* its notification was tapped */
+            activity.getIntent().removeExtra(SteamAfterPlay.EXTRA_ASK);
+            SteamSync.Run run = SteamSync.current();
+            if (run != null && !run.finished) asked = run;   /* its question is the same one */
+            else syncNow();
+        }
         handler.removeCallbacks(afterPlay);
         handler.post(afterPlay);
+    }
+
+    @Override void newIntent(Intent intent) {
+        if (intent.getBooleanExtra(SteamAfterPlay.EXTRA_ASK, false)) activity.getIntent().putExtra(SteamAfterPlay.EXTRA_ASK, true);
     }
 
     @Override void destroy() {
@@ -235,6 +247,7 @@ final class SteamCard extends ExtraCard {
     /** After the game: what it saved goes to Steam, also when the player leaves the launcher at once. */
     private final Runnable afterPlay = new Runnable() {
         @Override public void run() {
+            askNotifications();
             SteamSync.Run run = SteamSync.current();
             SteamAccount.Status status = account.status();
             if (!LauncherActivity.visible || starting != null || task != null || run != null && !run.finished
@@ -257,7 +270,20 @@ final class SteamCard extends ExtraCard {
         asked = null;
         show();
         if (starting != null) starting.finished(run);
-        else if (mine) question(run.result, false);
+        else if (mine) {
+            question(run.result, false);
+            askNotifications();
+        }
+    }
+
+    /** Once, after the first sync: saves sent after the game are only told of by notifications. */
+    private void askNotifications() {
+        if (!LauncherActivity.visible || starting != null || question != null && question.isShowing()
+            || !account.status().signedIn || record.status().time == 0) return;
+        if (Build.VERSION.SDK_INT < 33 || Storage.granted(activity, Storage.NOTIFICATIONS)
+            || "1".equals(State.get(activity, State.CHOICES, "asked.notifications", "0"))) return;
+        State.put(activity, State.CHOICES, "asked.notifications", "1");
+        activity.requestPermissions(new String[] {Storage.NOTIFICATIONS}, NOTIFICATIONS);
     }
 
     private void question(CloudSync.Result result, boolean play) {

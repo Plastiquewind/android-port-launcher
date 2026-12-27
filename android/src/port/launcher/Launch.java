@@ -67,6 +67,7 @@ public final class Launch {
         if (d == null) d = spec.distributions.get(0);
         Launch launch = new Launch(activity, spec, d);
         launch.environment();
+        ExtraCard.gameStarted(activity, spec);
         return launch;
     }
 
@@ -535,7 +536,7 @@ public final class Launch {
             List<ApplicationExitInfo> exits = manager.getHistoricalProcessExitReasons(context.getPackageName(), 0, 8);
             for (ApplicationExitInfo exit : exits) {
                 if (exit.getTimestamp() < started) break;
-                if (exit.getProcessName() != null && exit.getProcessName().endsWith(":launcher")) continue;
+                if (exit.getProcessName() != null && exit.getProcessName().matches(".*:(launcher|steam)")) continue;
                 String reason;
                 switch (exit.getReason()) {
                 case ApplicationExitInfo.REASON_CRASH: case ApplicationExitInfo.REASON_CRASH_NATIVE: reason = "crash"; break;

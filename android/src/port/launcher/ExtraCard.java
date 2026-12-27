@@ -1,6 +1,8 @@
 package port.launcher;
 
 import android.app.Activity;
+import android.content.Context;
+import android.content.Intent;
 import android.widget.LinearLayout;
 import org.json.JSONObject;
 
@@ -11,12 +13,26 @@ abstract class ExtraCard {
     abstract void attach(LinearLayout holder);
     /** The launcher is in front again. */
     void resume() { }
+    /** The launcher, still open, was opened once more. */
+    void newIntent(Intent intent) { }
     /** The launcher's window goes away: ends what the card runs. */
     void destroy() { }
 
     /** Play was pressed, or the game asked for its start: true when the card takes over and runs go itself, once and only
      *  while the launcher is in front, or not at all when the player goes back. */
     boolean beforePlay(Runnable go) { return false; }
+
+    /** In the game's process, when it starts: what a card has to do after the game. Never stands in the game's way. */
+    static void gameStarted(Context context, Spec spec) {
+        JSONObject app = spec.json.optJSONObject("app");
+        if (app == null || !app.has("steam")) return;
+        try {
+            Class.forName(ExtraCard.class.getName().replace("ExtraCard", "SteamAfterPlay")).getDeclaredMethod("watch", Context.class)
+                .invoke(null, context.getApplicationContext());
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException failed) {
+            Work.warn("app.steam: " + failed, failed);
+        }
+    }
 
     /** The Steam card of app.steam; null without it. */
     static ExtraCard steam(Activity activity, Ui ui, Spec spec) {

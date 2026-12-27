@@ -13,8 +13,9 @@ final class SteamTexts {
         UNDECIDED = 31, SYNC_NOW = 32, CHOOSE = 33, TODAY = 34, YESTERDAY = 35, SENDING = 36, GAME_RUNS = 37,
         STARTING = 38, PLAY_WITHOUT = 39, CONFLICT = 40, CONFLICT_WHY = 41, CONFLICT_NOTE = 42,
         THIS_DEVICE = 43, SAVED_AT = 44, CHANGED_FILES = 45, NEWER = 46, USE_AND_PLAY = 47, USE = 48,
-        LATER = 49, OTHER_TITLE = 50, OTHER_WHY = 51, OTHER_UNNAMED = 52, THOSE_OF = 53, NOT_NOW = 54;
-    static final int LAST = NOT_NOW;
+        LATER = 49, OTHER_TITLE = 50, OTHER_WHY = 51, OTHER_UNNAMED = 52, THOSE_OF = 53, NOT_NOW = 54,
+        SENT = 55, SENT_WHY = 56, NOT_SENT = 57, NOT_SENT_WHY = 58, NOTHING_CHANGED = 59;
+    static final int LAST = NOTHING_CHANGED;
 
     static final String[][] TEXTS = {
         {"Steam Cloud", "Steam Cloud", "Steam Cloud", "Steam Cloud"},
@@ -182,6 +183,26 @@ final class SteamTexts {
             "Не сейчас",
             "Nicht jetzt",
             "Nie teraz"},
+        {"Saves are in Steam Cloud",
+            "Сохранения в Steam Cloud",
+            "Spielstände sind in der Steam Cloud",
+            "Zapisy są w Steam Cloud"},
+        {"You can go on playing on another device.",
+            "Можно продолжить игру на другом устройстве.",
+            "Du kannst auf einem anderen Gerät weiterspielen.",
+            "Możesz grać dalej na innym urządzeniu."},
+        {"Saves are not in Steam Cloud yet",
+            "Сохранений ещё нет в Steam Cloud",
+            "Spielstände sind noch nicht in der Steam Cloud",
+            "Zapisów nie ma jeszcze w Steam Cloud"},
+        {"They are sent when there is a connection.",
+            "Они будут отправлены, когда появится связь.",
+            "Sie werden gesendet, sobald eine Verbindung besteht.",
+            "Zostaną wysłane, gdy pojawi się połączenie."},
+        {"Nothing was changed. Choose which saves to go on with.",
+            "Ничего не изменено. Выберите, с какими сохранениями продолжить.",
+            "Es wurde nichts geändert. Wähle, mit welchen du weiterspielen möchtest.",
+            "Niczego nie zmieniono. Wybierz, których zapisów chcesz używać dalej."},
     };
 
     private SteamTexts() { }

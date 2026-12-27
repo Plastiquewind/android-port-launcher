@@ -725,6 +725,11 @@ public final class LauncherActivity extends Activity {
         }
     }
 
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (steam != null) steam.newIntent(intent);
+    }
+
     @Override public void onRequestPermissionsResult(int request, String[] names, int[] results) {
         super.onRequestPermissionsResult(request, names, results);
         Spec.Distribution next = pendingPlay;

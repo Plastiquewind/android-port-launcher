@@ -214,6 +214,9 @@ def tool_checks(folder):
     assert {Path(path).name for path in opted["sources"]} - names == {
         path.name for path in (launcher.STEAM / "src/port/launcher").glob("*.java")}, "app.steam adds the Steam sources"
     declared = Path(opted["manifest"]).read_text(encoding="utf-8")
+    for part in ("SteamAfterPlay$Watch", "SteamAfterPlay$Send", "BIND_JOB_SERVICE", "ACCESS_NETWORK_STATE",
+                 "RECEIVE_BOOT_COMPLETED"):
+        assert part in declared and part not in text, f"only app.steam adds {part}"
     assert "SteamSync$KeepAlive" in declared and "SteamSync" not in text, "only app.steam adds the service"
     assert "com.valvesoftware" in declared and "com.valvesoftware" not in text, "only app.steam looks for the Steam app"
     offline = folder / "offline.xml"

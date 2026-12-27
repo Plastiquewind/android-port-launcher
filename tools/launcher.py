@@ -277,6 +277,8 @@ def expand_manifest(text, spec, package):
             legacy = ["android.permission.READ_EXTERNAL_STORAGE", "android.permission.WRITE_EXTERNAL_STORAGE"]
     if (app.get("github") and app.get("updates", True)) or "steam" in app:
         permissions.append("android.permission.INTERNET")
+    if "steam" in app:
+        permissions += ["android.permission.ACCESS_NETWORK_STATE", "android.permission.RECEIVE_BOOT_COMPLETED"]
     if app.get("localNetwork"):
         permissions.append("android.permission.ACCESS_LOCAL_NETWORK")
     head = ["  <!-- Added by the launcher base (tools/launcher.py). -->"]
@@ -325,7 +327,11 @@ def expand_manifest(text, spec, package):
     ]
     if "steam" in app:
         body += [f'    <service android:name="{package}.SteamSync$KeepAlive" android:exported="false"{where}',
-                 '        android:foregroundServiceType="dataSync" />']
+                 '        android:foregroundServiceType="dataSync" />',
+                 "    <!-- Notices the end of the game in a small process of its own; the job then sends the saves. -->",
+                 f'    <service android:name="{package}.SteamAfterPlay$Watch" android:exported="false" android:process=":steam" />',
+                 f'    <service android:name="{package}.SteamAfterPlay$Send" android:exported="false"{where}',
+                 '        android:permission="android.permission.BIND_JOB_SERVICE" />']
     if vulkan:
         body += [
             "    <!-- The Vulkan driver check (libportprobe.so): a driver that crashes takes only this process. -->",

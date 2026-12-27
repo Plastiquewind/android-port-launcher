@@ -12,6 +12,8 @@ import android.os.IBinder;
 import android.os.Looper;
 import java.io.File;
 import java.io.IOException;
+import java.util.List;
+import java.util.Map;
 
 /** One sync at a time in the launcher's process, on its own thread. It outlives the launcher's window when it sends
  *  saves: a foreground service then keeps the process alive. */
@@ -44,13 +46,23 @@ final class SteamSync {
 
     /** Starts a run; the caller has made sure that none is active and that the game does not run. */
     static Run start(Context context, int app, String saves, boolean send, CloudSync.Choice choice) {
-        Run run = current = new Run(context.getApplicationContext(), app, saves, send, choice);
-        new Thread(run::work, "steam-sync").start();
+        Run run = begin(context, app, saves, send, choice, null);
         if (send) {
             sender = run;
             try { context.startForegroundService(new Intent(context, KeepAlive.class)); }
             catch (RuntimeException e) { Work.warn("steam service: " + e.getClass().getSimpleName(), null); }   /* it runs without */
         }
+        return run;
+    }
+
+    interface Ended { void ended(boolean again); }
+
+    /** A run of SteamAfterPlay's job, which keeps the process alive itself. */
+    static Run background(Context context, int app, String saves, Ended ended) { return begin(context, app, saves, true, null, ended); }
+
+    private static Run begin(Context context, int app, String saves, boolean send, CloudSync.Choice choice, Ended ended) {
+        Run run = current = new Run(context.getApplicationContext(), app, saves, send, choice, ended);
+        new Thread(run::work, "steam-sync").start();
         return run;
     }
 
@@ -62,20 +74,41 @@ final class SteamSync {
         boolean failed, finished;   /* UI thread */
         /** Both sides were compared and this device is settled: what failed after that is only the sending. */
         volatile boolean settled;
+        /** Something was sent, and all of it arrived. */
+        volatile boolean sent;
 
         private final Context context;
         private final int app;
         private final String saves;
+        private final Ended ended;
         private SteamSession session;
         private SteamFiles files;
         private boolean stopped;
 
-        private Run(Context context, int app, String saves, boolean send, CloudSync.Choice choice) {
+        private Run(Context context, int app, String saves, boolean send, CloudSync.Choice choice, Ended ended) {
             this.context = context;
             this.app = app;
             this.saves = saves;
             this.send = send;
             this.choice = choice;
+            this.ended = ended;
+        }
+
+        synchronized boolean stopped() { return stopped; }
+        /** Whether a job started it. */
+        boolean job() { return ended != null; }
+
+        /** The cloud, with a notification while saves are on their way in the background. */
+        private CloudSync.Cloud told(CloudSync.Cloud cloud) {
+            return new CloudSync.Cloud() {
+                @Override public List<CloudSync.Entry> list() throws IOException, InterruptedException { return cloud.list(); }
+                @Override public void download(CloudSync.Entry entry, File to) throws IOException, InterruptedException { cloud.download(entry, to); }
+                @Override public void send(Map<String, File> files, List<String> deleted, CloudSync.Sent done) throws IOException, InterruptedException {
+                    if (ended != null) MAIN.post(() -> { if (!finished) SteamAfterPlay.sending(context); });
+                    cloud.send(files, deleted, done);
+                    sent = true;
+                }
+            };
         }
 
         private void work() {
@@ -84,7 +117,9 @@ final class SteamSync {
             try {
                 SteamSession opened = new SteamSession();
                 try {
-                    synchronized (this) { session = opened; } found = talk(opened); }
+                    synchronized (this) { session = opened; }
+                    found = talk(opened);
+                }
                 finally { opened.close(); }
             } catch (Throwable e) {   /* errors of the library too: the launcher goes on without Steam */
                 bad = true;
@@ -98,6 +133,8 @@ final class SteamSync {
                 finished = true;
                 failed = error;
                 result = answer;
+                boolean again = send && SteamAfterPlay.ended(context, this);
+                if (ended != null) ended.ended(again);
                 if (current == this && watcher != null) watcher.run();
             });
         }
@@ -124,7 +161,7 @@ final class SteamSync {
             if (context.getExternalFilesDir(null) == null) throw new IOException("the device's storage is not there");
             synchronized (TURN) {
                 pass(() -> { });
-                return record(context, saves).run(cloud, this::change, steam.accountId(), name, send, choice);
+                return record(context, saves).run(told(cloud), this::change, steam.accountId(), name, send, choice);
             }
         }
 

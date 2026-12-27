@@ -38,6 +38,7 @@ final class CloudSync {
     /** Part of the names the host writes under before a save is complete. */
     private static final String UNFINISHED = ".tmp-";
     private static final int BACKUPS = 3;
+    private static final long START_MS = 20_000L;
     private static final String ACCOUNT = "account", NAME = "name", AGREED = "agreed.", STARTED = "started", TIME = "time",
         PLAYED = "played", UNDECIDED = "undecided", UNSENT = "unsent";
 
@@ -108,6 +109,22 @@ final class CloudSync {
     boolean played() {
         Properties values = State.read(state, record);
         return State.getLong(values, PLAYED, 0) > State.getLong(values, TIME, 0);
+    }
+
+    /** The game was started a moment ago: its process may not be there yet. */
+    boolean justStarted(long now) {
+        long ago = now - State.getLong(State.read(state, record), PLAYED, 0);
+        return ago >= 0 && ago < START_MS;
+    }
+
+    /** Whether this device has something that the last sync did not see. */
+    boolean changed() throws IOException {
+        Properties values = State.read(state, record);
+        Map<String, String> here = hashes();
+        for (Map.Entry<String, String> each : here.entrySet())
+            if (!each.getValue().equals(values.getProperty(AGREED + each.getKey()))) return true;
+        for (String name : started(values)) if (!here.isEmpty() && !here.containsKey(name)) return true;
+        return false;
     }
 
     /** The game starts now. A deletion that could not be sent yet stays known. */
