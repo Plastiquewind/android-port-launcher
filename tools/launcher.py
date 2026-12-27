@@ -115,6 +115,9 @@ def validate(spec):
                      for name in (p.get("id"), f"{d.get('id')}/{p.get('id')}")]
             for part, ids in depots.items() if isinstance(depots, dict) else ():
                 need(parts.count(part) == 1, f"app.steam.depots: {part} must be the id of exactly one part, or distribution/part")
+                fetched = [p.get("needed") for d in spec.get("distributions", []) for p in d.get("parts", [])
+                           if part in (p.get("id"), f"{d.get('id')}/{p.get('id')}")]
+                need(all(fetched), f"app.steam.depots.{part}: the part's needed must say what is fetched, without the Windows programs")
                 need(isinstance(ids, list) and ids and all(type(i) is int and i > 0 for i in ids),
                      f"app.steam.depots.{part} must be a list of Steam depot ids")
     github = app.get("github", "")

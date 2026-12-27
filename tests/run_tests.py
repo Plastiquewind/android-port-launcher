@@ -243,6 +243,7 @@ def tool_checks(folder):
     depot_part = f"{first['id']}/{first['parts'][0]['id']}"
     alone = dict(spec, distributions=[first], app=dict(spec["app"], steam={"appId": 480, "depots": {first["parts"][0]["id"]: [481]}}))
     launcher.validate(alone)
+    unnamed = dict(first, parts=[{k: v for k, v in first["parts"][0].items() if k != "needed"}] + first["parts"][1:])
     launcher.validate(dict(spec, app=dict(spec["app"], steam={"appId": 480, "depots": {depot_part: [481, 482]}})))
     for wrong, why in ((broken, "an unknown renderer"),
                        (dict(spec, renderers=dict(spec["renderers"], default="panvk", modes=spec["renderers"]["modes"] + [panvk])),
@@ -267,6 +268,7 @@ def tool_checks(folder):
                        (dict(spec, app=dict(spec["app"], steam={"appId": 480, "depots": {"nothing": [481]}})), "Steam depots of an unknown part"),
                        (dict(spec, app=dict(spec["app"], steam={"appId": 480, "depots": {depot_part: ["481"]}})), "a Steam depot that is not a number"),
                        (dict(spec, app=dict(spec["app"], steam={"appId": 480, "depots": {depot_part: []}})), "a part without Steam depots"),
+                       (dict(alone, distributions=[unnamed]), "Steam depots of a part that does not say what it needs"),
                        (dict(alone, distributions=spec["distributions"]), "Steam depots of a part id that several distributions have"),
                        (dict(spec, options=[dict(spec["options"][0], overlay="yes")]), "overlay that is not a boolean"),
                        (dict(spec, options=[{"key": "name", "type": "text", "overlay": True}]), "a text option in the overlay")):

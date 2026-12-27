@@ -82,6 +82,7 @@ class Download {
     /* Guarded by lock. */
     private int[] todo = new int[0];
     private int next, turn, working, waiting, wakes;
+    private boolean silent;   /* no server has answered since a wait: another try alone does not change what is told */
     private List<Integer> fresh = new ArrayList<>();
     private long freshBytes;
     private Failure failure;
@@ -162,7 +163,7 @@ class Download {
     }
 
     /** Ends a wait for the servers or the network at once: the player asked, or the network came back. */
-    void tryNow() { synchronized (lock) { ++wakes; lock.notifyAll(); } }
+    void tryNow() { synchronized (lock) { ++wakes; silent = false; lock.notifyAll(); } }
 
     /** Blocks until the game is in place. Failure CANCELLED after stop(); FULL, READ_ONLY and IO are the device's; CORRUPT
      *  and METHOD mean that Steam's data cannot be used. While servers do not answer it waits and tries again. */
@@ -363,6 +364,7 @@ class Download {
                 } catch (IOException e) { throw full(Failure.of(e)); }
                 synchronized (lock) {
                     done += data.length;
+                    if (silent) { silent = false; show(); }
                     toFetch -= pieces[i].packed;
                     fresh.add(i);
                     freshBytes += data.length;
@@ -494,8 +496,9 @@ class Download {
 
     /** What the player is told: a wait only when nothing moves. With the lock held. */
     private void show() {
-        if (waiting == 0 || waiting < working) state = State.FETCHING;
-        else state = network.allowed() ? State.NO_ANSWER : State.NOT_ALLOWED;
+        if (waiting == 0 || waiting < working) { state = silent ? State.NO_ANSWER : State.FETCHING; return; }
+        silent = network.allowed();
+        state = silent ? State.NO_ANSWER : State.NOT_ALLOWED;
     }
 
     /** The server answered, but not with the piece. */

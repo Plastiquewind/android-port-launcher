@@ -325,7 +325,9 @@ final class DownloadSelfcheck {
             Thread t = start(d, code);
             check(soon(() -> d.state == Download.State.NO_ANSWER), "a lost network is told");
             long before = d.done;
-            Thread.sleep(300);
+            boolean steady = true;
+            for (int i = 0; i < 300; ++i) { steady &= d.state == Download.State.NO_ANSWER; Thread.sleep(1); }
+            check(steady, "every further try alone does not look like progress");
             check(t.isAlive() && d.done == before && before > 0 && before < g.size, "and waited for");
             d.pauseMs = d.longestPauseMs = 60000;
             a.fault = b.fault = null;

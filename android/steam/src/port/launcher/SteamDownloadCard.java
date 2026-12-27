@@ -28,7 +28,7 @@ final class SteamDownloadCard {
     private AlertDialog window;    /* the one on the screen */
     private boolean asking;        /* it is about a running download, whose end closes it */
     private Asked asked;           /* what the player is being asked about */
-    private boolean deleting, focused;
+    private boolean deleting, tidying, focused;
     /* The running card; drawn anew only when it changes its kind. */
     private SteamDownload shown;
     private int shownTitle;
@@ -236,12 +236,11 @@ final class SteamDownloadCard {
         row(rows, SteamTexts.ROW_DEVICE, fmt(SteamTexts.ROW_SPACE, size(about.plan.size), size(free)));
         row(rows, SteamTexts.ROW_FOLDER, about.target.getPath());
         box.addView(rows);
-        String[] inside = about.target.list();
-        boolean replace = inside != null && inside.length > 0;
+        String replace = SteamDownload.content(about.target);
         SteamDownload.Record before = record();
         boolean givesUp = before.mode == SteamDownload.Record.Mode.KEPT && !before.target.equals(about.target) && Download.begun(before.target);
         about.givenUp = givesUp ? before.target : null;
-        String why = t(SteamTexts.GET_WHY) + (replace ? "\n\n" + Texts.t(launcher, Texts.REPLACE) : "")
+        String why = t(SteamTexts.GET_WHY) + (!replace.isEmpty() ? "\n\n" + Texts.t(launcher, Texts.REPLACE) : "")
             + (givesUp ? "\n\n" + fmt(SteamTexts.GIVES_UP, size(Download.occupied(before.target)), before.target.getPath()) : "");
         box.addView(ui.label(launcher.withNotificationNote(why), 15, 0xDDFFFFFF));
         ScrollView scroll = new ScrollView(launcher);
@@ -269,12 +268,12 @@ final class SteamDownloadCard {
             .setOnCancelListener(d -> back.run()), AlertDialog.BUTTON_NEGATIVE);
     }
 
-    private void start(Asked about, boolean mobile, boolean replace) {
+    private void start(Asked about, boolean mobile, String replace) {
         asked = null;
         start(about.distribution, about.part, about.target, about.plan, mobile, replace, about.givenUp);
     }
 
-    private void start(Spec.Distribution d, Spec.Part p, File target, SteamDepot.Plan plan, boolean mobile, boolean replace, File givenUp) {
+    private void start(Spec.Distribution d, Spec.Part p, File target, SteamDepot.Plan plan, boolean mobile, String replace, File givenUp) {
         if (!launcher.idle()) return;
         launcher.startJob(new SteamDownload(launcher, app, depots(d, p), d, p, target, plan, mobile, replace, givenUp));
     }
@@ -340,7 +339,7 @@ final class SteamDownloadCard {
         box.addView(numbers);
         box.addView(times);
         /* Without a size there is nothing to ask the player about; Wi-Fi brings it. */
-        TextView first = stage == SteamDownload.Stage.NO_WIFI && job.toFetch() > 0
+        TextView first = stage == SteamDownload.Stage.NO_WIFI && job.all() > 0
             ? ui.button(t(SteamTexts.USE_MOBILE_ASK), Ui.SECONDARY, () -> {
                 mobile(Math.max(job.toFetch(), LIST_BYTES), yes -> { if (yes) job.useMobile(); }, () -> { });
                 asking = true;
@@ -404,7 +403,7 @@ final class SteamDownloadCard {
         if (!launcher.idle() || p == null || !launcher.filesAllowed()) return;
         if (inPlace(record, d, p)) return;
         /* With the warning on the card, going on is the player's yes. */
-        boolean replace = record.replace || record.code == SteamDownload.Record.REPLACES;
+        String replace = record.code == SteamDownload.Record.REPLACES ? SteamDownload.content(record.target) : record.replace;
         if (SteamDownload.wifi(launcher) || record.total <= 0) start(d, p, record.target, null, false, replace, null);
         else mobile(Math.max(record.toFetch, LIST_BYTES), yes -> start(d, p, record.target, null, yes, replace, null), () -> { });
     }
@@ -422,6 +421,14 @@ final class SteamDownloadCard {
     void ready() {
         SteamDownload.Record record = record();
         if (record.mode == SteamDownload.Record.Mode.DELETING) { delete(record); return; }
+        if (!record.open() && record.leftover != null && !tidying) {   /* a memory card may be back */
+            tidying = true;
+            File folder = State.folder(launcher);
+            new Thread(() -> {
+                SteamDownload.tidy(folder, record.leftover);
+                handler.post(() -> { tidying = false; launcher.refresh(Texts.SPACE); });
+            }, "steam-tidy").start();
+        }
         boolean running = record.mode == SteamDownload.Record.Mode.RUNNING;
         if (!running && record.mode != SteamDownload.Record.Mode.PAUSED) return;
         for (Spec.Distribution d : Spec.get(launcher).distributions) {

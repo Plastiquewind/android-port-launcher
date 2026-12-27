@@ -78,6 +78,8 @@ final class SteamDepot {
             if (id == null) id = open.asString();
             if (id == null) throw new Failure(Failure.NOT_FOUND, "depot " + depot);
             DepotKeyCallback key = session.answer(apps.getDepotDecryptionKey(depot, app).toFuture());
+            /* The licence does not cover this depot; asking again does not help. */
+            if (key.getResult() == EResult.AccessDenied) throw new Failure(Failure.NOT_FOUND, "depot " + depot);
             if (key.getResult() != EResult.OK) throw new IOException("Steam refused a depot's key: " + key.getResult());
             manifests.add(manifest(session, cdn, content, app, depot, Long.parseUnsignedLong(id), usable, key.getDepotKey()));
             keys.add(new Download.Depot(depot, key.getDepotKey()));
@@ -108,7 +110,11 @@ final class SteamDepot {
         for (int i = 0; i < Math.min(MANIFEST_SERVERS, servers.size()); ++i) {
             /* A code is good for a few minutes only. */
             long code = session.answer(future(content.getManifestRequestCode(depot, app, id, BRANCH, null, GlobalScope.INSTANCE)));
-            if (code == 0) throw new IOException("Steam refused a depot's list of files");
+            if (code == 0) {   /* refused; more than once is an answer */
+                last = new Failure(Failure.NOT_FOUND, "depot " + depot);
+                Thread.sleep(1000);
+                continue;
+            }
             try {
                 DepotManifest manifest = session.answer(cdn.downloadManifestFuture(depot, id, code, servers.get(i), key));
                 if (manifest != null && !manifest.getFilenamesEncrypted()) return manifest;

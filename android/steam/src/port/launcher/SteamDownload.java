@@ -7,8 +7,11 @@ import android.net.NetworkCapabilities;
 import android.os.SystemClock;
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Properties;
+import java.util.zip.CRC32;
 
 /** Brings one part of the game from Steam as the launcher's long work: asks Steam what it consists of, when that is not
  *  known yet, and lets a Download fetch it. The Record tells the next start of the launcher how it stands. Neither Steam's
@@ -30,8 +33,8 @@ final class SteamDownload extends Work.Job {
         final int code;
         final String detail;
         final long required, available;
-        /** The player agreed that the files take the place of what is in the folder. */
-        final boolean replace;
+        /** What was in the folder (content()) when the player agreed that it is replaced; empty: no such yes. */
+        final String replace;
         /** Files of an earlier download that the player gave up for this one; null: none. */
         final File leftover;
 
@@ -50,7 +53,7 @@ final class SteamDownload extends Work.Job {
             detail = values.getProperty("detail", "");
             required = State.getLong(values, "required", -1);
             available = State.getLong(values, "available", -1);
-            replace = "1".equals(values.getProperty("replace"));
+            replace = values.getProperty("replace", "");
             String left = values.getProperty("leftover", "");
             leftover = left.isEmpty() ? null : new File(left);
         }
@@ -80,14 +83,21 @@ final class SteamDownload extends Work.Job {
             unsavedIn = folder;
         }
 
-        static void clear(File folder) { change(folder, Properties::clear); }
+        /** Nothing is on its way any more; files that are still to be deleted elsewhere stay known. */
+        static void clear(File folder) {
+            change(folder, values -> {
+                String left = values.getProperty("leftover");
+                values.clear();
+                if (left != null) values.setProperty("leftover", left);
+            });
+        }
 
         /** Whether the card is about it: something is on its way, however it stands. */
         boolean open() { return mode != Mode.NONE && mode != Mode.KEPT; }
         Failure failure() { return new Failure(code, detail, required, available); }
 
         /** givenUp: files of an earlier download that the player agreed to delete for this one, or null. */
-        static void start(File folder, String part, File target, boolean replace, File givenUp) {
+        static void start(File folder, String part, File target, String replace, File givenUp) {
             Record before = read(folder);
             boolean same = before.part.equals(part) && before.target.equals(target);
             change(folder, values -> {
@@ -97,8 +107,8 @@ final class SteamDownload extends Work.Job {
                     if (left != null && !left.equals(target)) values.setProperty("leftover", left.getPath());
                 }
                 forget(values);
-                if (replace) values.setProperty("replace", "1");
-                else values.remove("replace");   /* a yes counts for what the folder held then */
+                if (replace.isEmpty()) values.remove("replace");
+                else values.setProperty("replace", replace);
                 values.setProperty("mode", Mode.RUNNING.name());
                 values.setProperty("part", part);
                 values.setProperty("target", target.getPath());
@@ -214,16 +224,16 @@ final class SteamDownload extends Work.Job {
     private volatile boolean mobile;
     private volatile long doneBefore;
     private final long totalBefore, toFetchBefore;
-    private final boolean replace;
+    private final String replace;
     private final File givenUp;
-    private long unansweredSince;         /* UI thread */
+    private Silence silence = new Silence();   /* UI thread */
     private Stage metered;                /* UI thread */
     private WorkProgress progress = new WorkProgress();
 
     /** plan: Steam's answer when the player was just asked with it, else null. mobile: also without Wi-Fi, for this run.
-     *  replace: the player agreed that what is in the folder goes. givenUp: as Record.start has it. */
+     *  replace, givenUp: as Record.start has it. */
     SteamDownload(Context context, int app, List<Integer> depots, Spec.Distribution distribution, Spec.Part part, File target,
-                  SteamDepot.Plan plan, boolean mobile, boolean replace, File givenUp) {
+                  SteamDepot.Plan plan, boolean mobile, String replace, File givenUp) {
         super(SteamTexts.t(context, SteamTexts.RUNNING), target);
         this.context = context.getApplicationContext();
         this.distribution = distribution;
@@ -254,15 +264,13 @@ final class SteamDownload extends Work.Job {
     /* -------------------------------------------------------------- the work */
 
     @Override void work() throws Exception {
-        Record.start(folder, name(distribution, part), target, replace, givenUp);
+        synchronized (SteamDownload.class) { Record.start(folder, name(distribution, part), target, replace, givenUp); }   /* tidy() */
         /* Files of which the record knows nothing, as after the app's data was cleared. */
         if (doneBefore == 0 && Download.begun(target)) doneBefore = Download.occupied(target);
         Record.progress(folder, doneBefore, totalBefore, toFetchBefore);
         File leftover = Record.read(folder).leftover;
         if (leftover != null) {
-            Download.discard(leftover);
-            File parent = leftover.getParentFile();   /* gone with a memory card: another start deletes them */
-            if (parent != null && parent.isDirectory() && !Download.begun(leftover)) Record.tidied(folder);
+            tidy(folder, leftover);
         }
         ConnectivityManager networks = context.getSystemService(ConnectivityManager.class);
         ConnectivityManager.NetworkCallback changed = new ConnectivityManager.NetworkCallback() {
@@ -295,8 +303,8 @@ final class SteamDownload extends Work.Job {
     /** Just before the files take their place. What the player put into the folder since the question is not replaced without
      *  a word, and if the process ends in the next moment, the launcher finds what was there before (Install.recover). */
     private void makeWay() throws IOException {
-        String[] inside = target.list();
-        if (!replace && inside != null && inside.length > 0) throw new NoAccess(Record.REPLACES);
+        String inside = content(target);
+        if (!inside.isEmpty() && !inside.equals(replace)) throw new NoAccess(Record.REPLACES);
         /* Not a leftover of the launcher, which would have been cleared at its start: it is the player's. */
         File old = new File(target.getPath() + Install.OLD);
         for (int n = 2; old.exists(); ++n) {
@@ -322,6 +330,30 @@ final class SteamDownload extends Work.Job {
         if (e instanceof NoAccess) Record.failed(folder, ((NoAccess) e).code, failure);
         else if (why != null && (failure.code == Failure.CANCELLED || failure.code == Failure.IO)) Record.set(folder, why);
         else Record.failed(folder, failure.code, failure);
+    }
+
+    /** Deletes the files that the player gave up elsewhere. On a memory card that is out they are kept in mind. Blocks. */
+    static synchronized void tidy(File folder, File leftover) {
+        if (!leftover.equals(Record.read(folder).leftover)) return;   /* a new download goes on with them after all */
+        Download.discard(leftover);
+        File parent = leftover.getParentFile();
+        if (parent != null && parent.isDirectory() && !Download.begun(leftover)) Record.tidied(folder);
+    }
+
+    /** What a folder holds, as far as a player would notice a change: names, sizes and dates of its own entries. Empty when
+     *  there is nothing; what cannot be listed, such as a file, counts as something. */
+    static String content(File folder) {
+        if (!folder.exists()) return "";
+        File[] inside = folder.listFiles();
+        if (inside == null) return "?";
+        Arrays.sort(inside);
+        CRC32 sum = new CRC32();
+        int count = 0;
+        for (File f : inside) if (!f.getName().equals(".nomedia")) {   /* the launcher's own */
+            ++count;
+            sum.update((f.getName() + "/" + (f.isDirectory() ? "" : f.length()) + "/" + f.lastModified() + "\n").getBytes(StandardCharsets.UTF_8));
+        }
+        return count == 0 ? "" : count + "-" + Long.toHexString(sum.getValue());
     }
 
     /** Gives up what has arrived. Blocks; a process that ends meanwhile does it again at the next start. */
@@ -458,14 +490,24 @@ final class SteamDownload extends Work.Job {
     }
 
     @Override boolean ownCard() { return true; }
+    /** Whether nothing has arrived for so long that the device need not stay awake for it. */
+    static final class Silence {
+        private long bytes = -1, since;
+
+        boolean lasts(long there, long now) {
+            if (there != bytes) { bytes = there; since = now; }
+            return now - since > AWAKE_MS;
+        }
+    }
+
     /** A server that is silent for a while is waited for with the screen off. Without Wi-Fi or any network, or when the
      *  silence lasts, the device may sleep until something wakes it. */
     @Override boolean sleeps() {
         Stage now = stage();
-        if (now != Stage.NO_ANSWER) { unansweredSince = 0; return now == Stage.NO_WIFI; }
-        long time = SystemClock.elapsedRealtime();
-        if (unansweredSince == 0) unansweredSince = time;
-        return time - unansweredSince > AWAKE_MS || context.getSystemService(ConnectivityManager.class).getActiveNetwork() == null;
+        if (now == Stage.CHECKING || now == Stage.ENDING) { silence = new Silence(); return false; }   /* busy without a network */
+        boolean lasts = silence.lasts(there(), SystemClock.elapsedRealtime());
+        return now == Stage.NO_WIFI || lasts
+            || now == Stage.NO_ANSWER && context.getSystemService(ConnectivityManager.class).getActiveNetwork() == null;
     }
     @Override boolean waiting() { Stage now = stage(); return now == Stage.NO_WIFI || now == Stage.NO_ANSWER; }
 
