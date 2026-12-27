@@ -22,8 +22,9 @@ final class SteamTexts {
         TRIES_AGAIN = 81, TRY_NOW = 82, NO_SPACE = 83, NO_SPACE_WHY = 84, CHECKING_FILES = 85, MOBILE_ASK = 86,
         MOBILE_WHY = 87, WAIT_FOR_WIFI = 88, USE_MOBILE = 89, STOP_ASK = 90, STOP_WHY = 91, DELETE_THEM = 92,
         STOP_KEEP = 93, KEEP_ON = 94, NOT_OWNER = 95, NOT_OWNER_WHY = 96, THIS_ACCOUNT = 97, SPACE_WHY = 98,
-        GAME_READY = 99, TAP_TO_OPEN = 100, SIGN_IN_TO_GO_ON = 101, UNUSABLE = 102, GIVES_UP = 103, FOLDER_FILLED = 104;
-    static final int LAST = FOLDER_FILLED;
+        GAME_READY = 99, TAP_TO_OPEN = 100, SIGN_IN_TO_GO_ON = 101, UNUSABLE = 102, GIVES_UP = 103, FOLDER_FILLED = 104,
+        OTHER_VERSION = 105, OTHER_VERSION_WHY = 106, GET_ANYWAY = 107;
+    static final int LAST = GET_ANYWAY;
 
     static final String[][] TEXTS = {
         {"Steam Cloud", "Steam Cloud", "Steam Cloud", "Steam Cloud"},
@@ -313,6 +314,13 @@ final class SteamTexts {
             "Всё скачано, но в этой папке появились другие файлы. Если продолжить, они будут удалены, а их место займёт игра.",
             "Alles ist heruntergeladen, aber in diesem Ordner liegen jetzt andere Dateien. Wenn du fortfährst, werden sie gelöscht und durch das Spiel ersetzt.",
             "Wszystko pobrano, ale w tym folderze są teraz inne pliki. Jeśli będziesz kontynuować, zostaną usunięte, a ich miejsce zajmie gra."},
+        {"Steam has another version of the game", "В Steam другая версия игры", "Steam hat eine andere Version des Spiels",
+            "Steam ma inną wersję gry"},
+        {"This port was tested with an earlier one. The new version may not start or may have faults. You can download it anyway, or use a folder or ZIP archive with the tested version.",
+            "Этот порт проверялся на более ранней версии. Новая может не запуститься или работать с ошибками. Её всё равно можно скачать, или укажите папку или ZIP-архив с проверенной версией.",
+            "Dieser Port wurde mit einer früheren Version getestet. Die neue startet vielleicht nicht oder hat Fehler. Du kannst sie trotzdem herunterladen oder einen Ordner oder ein ZIP-Archiv mit der getesteten Version verwenden.",
+            "Ten port testowano z wcześniejszą wersją. Nowa może się nie uruchomić lub działać z błędami. Możesz ją mimo to pobrać albo użyć folderu lub archiwum ZIP z przetestowaną wersją."},
+        {"Download anyway", "Всё равно скачать", "Trotzdem laden", "Pobierz mimo to"},
     };
 
     private SteamTexts() { }

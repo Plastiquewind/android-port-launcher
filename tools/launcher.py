@@ -103,7 +103,7 @@ def validate(spec):
         steam = app["steam"]
         need(isinstance(steam, dict), "app.steam must be an object")
         if isinstance(steam, dict):
-            unknown = set(steam) - {"appId", "saves", "depots"}
+            unknown = set(steam) - {"appId", "saves", "depots", "tested"}
             need(not unknown, f"app.steam: unknown {', '.join(sorted(unknown))}")
             need(type(steam.get("appId")) is int and steam["appId"] > 0, "app.steam.appId must be the game's Steam app id")
             saves = steam.get("saves", "userdata/SteamCloud")
@@ -120,6 +120,13 @@ def validate(spec):
                 need(all(fetched), f"app.steam.depots.{part}: the part's needed must say what is fetched, without the Windows programs")
                 need(isinstance(ids, list) and ids and all(type(i) is int and i > 0 for i in ids),
                      f"app.steam.depots.{part} must be a list of Steam depot ids")
+            tested = steam.get("tested", {})
+            need(isinstance(tested, dict), "app.steam.tested must map a depot id to the manifest id the port was tested with")
+            named = {str(i) for ids in depots.values() if isinstance(ids, list) for i in ids} if isinstance(depots, dict) else set()
+            for depot, manifest in tested.items() if isinstance(tested, dict) else ():
+                need(depot in named, f"app.steam.tested: {depot} is not in app.steam.depots")
+                need(isinstance(manifest, str) and re.fullmatch(r"[1-9][0-9]{0,19}", manifest),
+                     f"app.steam.tested.{depot} must be a Steam manifest id as text, in quotes")
     github = app.get("github", "")
     need(github == "" or re.fullmatch(r"[\w.-]+/[\w.-]+", github or ""), "app.github must be OWNER/NAME or empty")
     for language in app.get("languages", ["en"]):

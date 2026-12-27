@@ -597,6 +597,12 @@ final class DownloadSelfcheck {
             check(code == (i == 1 ? Failure.UNSAFE : Failure.NOT_FOUND), "a depot without the game, or with a path out of it, or with an empty folder: " + i);
         }
         check(SteamDepot.depots(null, "first", "game").isEmpty(), "no download without app.steam.depots");
+        SteamDepot.Plan steam = new SteamDepot.Plan();
+        steam.manifests.put(481, "9578530142956710099");
+        steam.manifests.put(482, "5");
+        check(SteamDepot.tested(null).isEmpty() && SteamDepot.untested(Collections.emptyMap(), steam).isEmpty(), "no tested version, no warning");
+        check(SteamDepot.untested(Collections.singletonMap(481, "9578530142956710099"), steam).isEmpty(), "the tested version, the other depot not compared");
+        check("481:9578530142956710099,482:5".equals(SteamDepot.untested(Collections.singletonMap(482, "4"), steam)), "one depot has another version");
     }
 
     private static Server server(String type, String host, Server.ConnectionProtocol protocol, int port, int... apps) {

@@ -12,6 +12,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Properties;
 import java.util.zip.CRC32;
+import org.json.JSONObject;
 
 /** Brings one part of the game from Steam as the launcher's long work: asks Steam what it consists of, when that is not
  *  known yet, and lets a Download fetch it. The Record tells the next start of the launcher how it stands. Neither Steam's
@@ -24,7 +25,7 @@ final class SteamDownload extends Work.Job {
          *  has arrived is still there; DELETING is on its way out. */
         enum Mode { NONE, RUNNING, PAUSED, FAILED, KEPT, DELETING }
         /** Failures beside the codes of Failure. */
-        static final int SIGNED_OUT = 101, NOT_OWNED = 102, REPLACES = 103;
+        static final int SIGNED_OUT = 101, NOT_OWNED = 102, REPLACES = 103, OTHER_VERSION = 104;
 
         final Mode mode;
         final String part;      /* "distribution/part" */
@@ -35,6 +36,8 @@ final class SteamDownload extends Work.Job {
         final long required, available;
         /** What was in the folder (content()) when the player agreed that it is replaced; empty: no such yes. */
         final String replace;
+        /** The untested version (SteamDepot.untested) that the player wants all the same; empty: none. */
+        final String version;
         /** Files of an earlier download that the player gave up for this one; null: none. */
         final File leftover;
 
@@ -54,6 +57,7 @@ final class SteamDownload extends Work.Job {
             required = State.getLong(values, "required", -1);
             available = State.getLong(values, "available", -1);
             replace = values.getProperty("replace", "");
+            version = values.getProperty("version", "");
             String left = values.getProperty("leftover", "");
             leftover = left.isEmpty() ? null : new File(left);
         }
@@ -97,7 +101,7 @@ final class SteamDownload extends Work.Job {
         Failure failure() { return new Failure(code, detail, required, available); }
 
         /** givenUp: files of an earlier download that the player agreed to delete for this one, or null. */
-        static void start(File folder, String part, File target, String replace, File givenUp) {
+        static void start(File folder, String part, File target, String replace, String version, File givenUp) {
             Record before = read(folder);
             boolean same = before.part.equals(part) && before.target.equals(target);
             change(folder, values -> {
@@ -109,6 +113,8 @@ final class SteamDownload extends Work.Job {
                 forget(values);
                 if (replace.isEmpty()) values.remove("replace");
                 else values.setProperty("replace", replace);
+                if (version.isEmpty()) values.remove("version");
+                else values.setProperty("version", version);
                 values.setProperty("mode", Mode.RUNNING.name());
                 values.setProperty("part", part);
                 values.setProperty("target", target.getPath());
@@ -145,10 +151,13 @@ final class SteamDownload extends Work.Job {
         }
     }
 
-    /** It cannot go on without the player: the account cannot have the game, or the folder is no longer empty. */
+    /** It cannot go on without the player: the account cannot have the game, the folder is no longer empty, or Steam has a
+     *  version that the port was not tested with. */
     static final class NoAccess extends IOException {
         final int code;
-        NoAccess(int code) { super("the player is needed: " + code); this.code = code; }
+        final String detail;
+        NoAccess(int code) { this(code, null); }
+        NoAccess(int code, String detail) { super("the player is needed: " + code); this.code = code; this.detail = detail; }
     }
 
     /** One question to Steam about the game: signs in with the kept sign-in, looks for the licence and asks for the files. */
@@ -215,6 +224,7 @@ final class SteamDownload extends Work.Job {
     private final Spec.Distribution distribution;
     private final Spec.Part part;
     private final Question question;
+    private final JSONObject steam;
     private final Object lock = new Object();
     private volatile SteamDepot.Plan plan;
     private volatile Download download;   /* set with the lock, which also guards end and wakes */
@@ -224,26 +234,28 @@ final class SteamDownload extends Work.Job {
     private volatile boolean mobile;
     private volatile long doneBefore;
     private final long totalBefore, toFetchBefore;
-    private final String replace;
+    private final String replace, version;
     private final File givenUp;
     private Silence silence = new Silence();   /* UI thread */
     private Stage metered;                /* UI thread */
     private WorkProgress progress = new WorkProgress();
 
     /** plan: Steam's answer when the player was just asked with it, else null. mobile: also without Wi-Fi, for this run.
-     *  replace, givenUp: as Record.start has it. */
-    SteamDownload(Context context, int app, List<Integer> depots, Spec.Distribution distribution, Spec.Part part, File target,
-                  SteamDepot.Plan plan, boolean mobile, String replace, File givenUp) {
+     *  replace, version, givenUp: as Record.start has it. */
+    SteamDownload(Context context, int app, JSONObject steam, Spec.Distribution distribution, Spec.Part part, File target,
+                  SteamDepot.Plan plan, boolean mobile, String replace, String version, File givenUp) {
         super(SteamTexts.t(context, SteamTexts.RUNNING), target);
         this.context = context.getApplicationContext();
         this.distribution = distribution;
         this.part = part;
         this.plan = plan;
         this.mobile = mobile;
+        this.steam = steam;
         this.replace = replace;
+        this.version = version;
         this.givenUp = givenUp;
         folder = State.folder(context);
-        question = new Question(context, app, depots, part);
+        question = new Question(context, app, SteamDepot.depots(steam, distribution.id, part.id), part);
         Record before = Record.read(folder);
         boolean same = before.part.equals(name(distribution, part)) && before.target.equals(target);
         doneBefore = same ? before.done : 0;
@@ -264,7 +276,7 @@ final class SteamDownload extends Work.Job {
     /* -------------------------------------------------------------- the work */
 
     @Override void work() throws Exception {
-        synchronized (SteamDownload.class) { Record.start(folder, name(distribution, part), target, replace, givenUp); }   /* tidy() */
+        synchronized (SteamDownload.class) { Record.start(folder, name(distribution, part), target, replace, version, givenUp); }   /* tidy() */
         /* Files of which the record knows nothing, as after the app's data was cleared. */
         if (doneBefore == 0 && Download.begun(target)) doneBefore = Download.occupied(target);
         Record.progress(folder, doneBefore, totalBefore, toFetchBefore);
@@ -281,6 +293,9 @@ final class SteamDownload extends Work.Job {
             try { networks.registerDefaultNetworkCallback(changed); watching = true; }
             catch (RuntimeException e) { Work.warn("network: " + e.getClass().getSimpleName(), null); }
             if (plan == null) plan = ask();
+            /* Steam may have got another one since the player was asked. */
+            String untested = SteamDepot.untested(SteamDepot.tested(steam), plan);
+            if (!untested.isEmpty() && !untested.equals(version)) throw new NoAccess(Record.OTHER_VERSION, untested);
             Download run = new Download(target, plan.items, plan.servers, () -> mobile || wifi(context)) {
                 @Override void place() throws IOException { makeWay(); }
                 @Override void noted() { Record.progress(folder, done, total, toFetch); }
@@ -327,7 +342,7 @@ final class SteamDownload extends Work.Job {
         if (why == Record.Mode.DELETING) { delete(folder, target); return; }
         if (run != null && run.state != Download.State.CHECKING) Record.progress(folder, run.done, run.total, run.toFetch);
         Failure failure = Failure.of(e);
-        if (e instanceof NoAccess) Record.failed(folder, ((NoAccess) e).code, failure);
+        if (e instanceof NoAccess) Record.failed(folder, ((NoAccess) e).code, new Failure(failure.code, ((NoAccess) e).detail));
         else if (why != null && (failure.code == Failure.CANCELLED || failure.code == Failure.IO)) Record.set(folder, why);
         else Record.failed(folder, failure.code, failure);
     }

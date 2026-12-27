@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -43,6 +44,33 @@ final class SteamDepot {
         final Map<Integer, String> manifests = new LinkedHashMap<>();
         /** Bytes over the network and on the device. */
         long packed, size;
+
+        String version() {
+            StringBuilder all = new StringBuilder();
+            for (Map.Entry<Integer, String> depot : manifests.entrySet())
+                all.append(all.length() == 0 ? "" : ",").append(depot.getKey()).append(':').append(depot.getValue());
+            return all.toString();
+        }
+    }
+
+    /** The version of each depot that port.json says the port was tested with (app.steam.tested). */
+    static Map<Integer, String> tested(JSONObject steam) {
+        Map<Integer, String> tested = new HashMap<>();
+        JSONObject all = steam == null ? null : steam.optJSONObject("tested");
+        if (all != null) for (Iterator<String> i = all.keys(); i.hasNext(); ) {
+            String depot = i.next();
+            tested.put(Integer.parseInt(depot), all.optString(depot));
+        }
+        return tested;
+    }
+
+    /** The version when it is not the tested one, else empty. A depot whose tested version is not known is not compared. */
+    static String untested(Map<Integer, String> tested, Plan plan) {
+        for (Map.Entry<Integer, String> depot : plan.manifests.entrySet()) {
+            String known = tested.get(depot.getKey());
+            if (known != null && !known.equals(depot.getValue())) return plan.version();
+        }
+        return "";
     }
 
     private SteamDepot() { }

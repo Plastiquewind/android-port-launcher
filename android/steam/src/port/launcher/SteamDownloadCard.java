@@ -51,6 +51,7 @@ final class SteamDownloadCard {
         final SteamDownload.Question question;
         SteamDepot.Plan plan;
         File target, givenUp;
+        String version = "";   /* the untested one that the player wants all the same */
 
         Asked(Spec.Distribution distribution, Spec.Part part) {
             this.distribution = distribution;
@@ -144,7 +145,9 @@ final class SteamDownloadCard {
                 if (problem == null) {
                     about.plan = answer;
                     about.target = first(about);
-                    question();
+                    String untested = SteamDepot.untested(SteamDepot.tested(steam), answer);
+                    if (untested.isEmpty()) question();
+                    else version(about, untested);
                 } else refused(about, problem);
             });
         }, "steam-ask").start();
@@ -252,6 +255,13 @@ final class SteamDownloadCard {
         }), AlertDialog.BUTTON_POSITIVE);
     }
 
+    private void version(Asked about, String untested) {
+        show(ui.dialog().setTitle(t(SteamTexts.OTHER_VERSION)).setMessage(t(SteamTexts.OTHER_VERSION_WHY))
+            .setNegativeButton(Texts.t(launcher, Texts.CANCEL), (d, w) -> drop())
+            .setPositiveButton(t(SteamTexts.GET_ANYWAY), (d, w) -> { about.version = untested; question(); })
+            .setOnCancelListener(d -> drop()), AlertDialog.BUTTON_NEGATIVE);
+    }
+
     private void row(LinearLayout rows, int name, String value) {
         LinearLayout row = new LinearLayout(launcher);
         row.addView(ui.label(t(name), 14, 0x99FFFFFF), new LinearLayout.LayoutParams(ui.dp(112), -2));
@@ -270,12 +280,12 @@ final class SteamDownloadCard {
 
     private void start(Asked about, boolean mobile, String replace) {
         asked = null;
-        start(about.distribution, about.part, about.target, about.plan, mobile, replace, about.givenUp);
+        start(about.distribution, about.part, about.target, about.plan, mobile, replace, about.version, about.givenUp);
     }
 
-    private void start(Spec.Distribution d, Spec.Part p, File target, SteamDepot.Plan plan, boolean mobile, String replace, File givenUp) {
+    private void start(Spec.Distribution d, Spec.Part p, File target, SteamDepot.Plan plan, boolean mobile, String replace, String version, File givenUp) {
         if (!launcher.idle()) return;
-        launcher.startJob(new SteamDownload(launcher, app, depots(d, p), d, p, target, plan, mobile, replace, givenUp));
+        launcher.startJob(new SteamDownload(launcher, app, steam, d, p, target, plan, mobile, replace, version, givenUp));
     }
 
     /* -------------------------------------------------- files on their way */
@@ -295,7 +305,8 @@ final class SteamDownloadCard {
             return true;
         }
         boolean full = record.code == Failure.FULL && record.required >= 0;
-        box.addView(ui.label(t(full ? SteamTexts.NO_SPACE : SteamTexts.PAUSED), 15, ui.text));
+        boolean version = record.code == SteamDownload.Record.OTHER_VERSION;
+        box.addView(ui.label(t(full ? SteamTexts.NO_SPACE : version ? SteamTexts.OTHER_VERSION : SteamTexts.PAUSED), 15, ui.text));
         ProgressBar still = ui.progress();
         still.setProgress(record.total > 0 ? (int) Math.min(1000, record.done * 1000 / record.total) : 0);
         box.addView(still, barPlace());
@@ -309,8 +320,10 @@ final class SteamDownloadCard {
             else if (record.code == SteamDownload.Record.SIGNED_OUT) why = t(SteamTexts.SIGN_IN_TO_GO_ON);
             else if (record.code == SteamDownload.Record.NOT_OWNED) why = notOwner(d);
             else if (record.code == SteamDownload.Record.REPLACES) why = t(SteamTexts.FOLDER_FILLED);
+            else if (version) why = t(SteamTexts.OTHER_VERSION_WHY);
             else why = failure(record.failure());
-            box.addView(ui.label(why, 13, record.code == SteamDownload.Record.REPLACES ? Ui.WARNING : ui.error));
+            box.addView(ui.label(why, 13, version || record.code == SteamDownload.Record.REPLACES ? Ui.WARNING : ui.error));
+            if (version) button = SteamTexts.GET_ANYWAY;
             if (record.code == SteamDownload.Record.SIGNED_OUT || record.code == SteamDownload.Record.NOT_OWNED) {
                 button = record.code == SteamDownload.Record.SIGNED_OUT ? SteamTexts.SIGN_IN : SteamTexts.OTHER_ACCOUNT;
                 on = () -> card.signIn(() -> goOn(record, d));
@@ -404,8 +417,9 @@ final class SteamDownloadCard {
         if (inPlace(record, d, p)) return;
         /* With the warning on the card, going on is the player's yes. */
         String replace = record.code == SteamDownload.Record.REPLACES ? SteamDownload.content(record.target) : record.replace;
-        if (SteamDownload.wifi(launcher) || record.total <= 0) start(d, p, record.target, null, false, replace, null);
-        else mobile(Math.max(record.toFetch, LIST_BYTES), yes -> start(d, p, record.target, null, yes, replace, null), () -> { });
+        String version = record.code == SteamDownload.Record.OTHER_VERSION ? record.detail : record.version;
+        if (SteamDownload.wifi(launcher) || record.total <= 0) start(d, p, record.target, null, false, replace, version, null);
+        else mobile(Math.max(record.toFetch, LIST_BYTES), yes -> start(d, p, record.target, null, yes, replace, version, null), () -> { });
     }
 
     /** The app ended when the files were in their place already: only the record is behind. */
@@ -436,7 +450,7 @@ final class SteamDownloadCard {
             if (p == null) continue;
             if (inPlace(record, d, p) || !running) return;
             if (depots(d, p).isEmpty()) return;
-            else if (Storage.own(launcher, record.target) || Storage.allFiles(launcher)) start(d, p, record.target, null, false, record.replace, null);
+            else if (Storage.own(launcher, record.target) || Storage.allFiles(launcher)) start(d, p, record.target, null, false, record.replace, record.version, null);
             return;
         }
     }
