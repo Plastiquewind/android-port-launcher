@@ -141,11 +141,19 @@ class Download {
     /** Bytes that the files of an earlier download take, whatever is right of them. */
     static long occupied(File target) { return size(new File(target.getPath() + FOLDER, "files")); }
 
-    private static long size(File file) {
+    static long size(File file) {
         File[] children = file.listFiles();
         if (children == null) return file.length();
         long sum = 0;
         for (File child : children) sum += size(child);
+        return sum;
+    }
+
+    /** The same, but only of these files: what is of use when another choice of files is wanted now. */
+    static long occupied(File target, List<Item> items) {
+        File files = new File(target.getPath() + FOLDER, "files");
+        long sum = 0;
+        for (Item item : items) sum += Math.min(item.size, new File(files, item.path).length());
         return sum;
     }
 
@@ -178,7 +186,7 @@ class Download {
             if (file.length() != item.size || !file.isFile()) throw new Failure(Failure.IO, item.path);
         }
         place();
-        Install.commit(files, target);
+        commit(files, target);
         discard(target);
     }
 
@@ -186,6 +194,7 @@ class Download {
 
     /** Everything is there and takes the target's place next; a Failure leaves both as they are. */
     void place() throws IOException { }
+    void commit(File files, File target) throws IOException { Install.commit(files, target); }
     /** More pieces are on the storage and noted; called on the threads that fetch, at most every checkpoint. */
     void noted() { }
 

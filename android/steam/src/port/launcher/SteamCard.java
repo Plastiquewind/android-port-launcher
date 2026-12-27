@@ -111,6 +111,7 @@ final class SteamCard extends ExtraCard {
 
     @Override boolean filesInstead(LinearLayout card, Spec.Distribution d) { return download.instead(card, d); }
     @Override View[] filesOffer(Spec.Distribution d, List<Spec.Part> missing, boolean idle) { return download.offer(d, missing, idle); }
+    @Override View filesMore(Spec.Distribution d, boolean idle) { return download.more(d, idle); }
     @Override void tick() { download.tick(); }
     @Override void ready() { download.ready(); }
     @Override void picked(File folder) { download.picked(folder); }

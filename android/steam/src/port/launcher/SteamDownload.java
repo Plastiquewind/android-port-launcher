@@ -9,7 +9,11 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 import java.util.zip.CRC32;
 import org.json.JSONObject;
@@ -20,6 +24,8 @@ import org.json.JSONObject;
 final class SteamDownload extends Work.Job {
     /** How it stands with the files, in files/launcher/steam-download.properties. */
     static final class Record {
+        /** At the end of the part's name: voices for a game that is there already. */
+        private static final String ADDING = ":voices";
         static final String FILE = "steam-download";
         /** RUNNING goes on by itself when the launcher opens, the others wait for the player. KEPT was given up, but what
          *  has arrived is still there; DELETING is on its way out. */
@@ -28,8 +34,9 @@ final class SteamDownload extends Work.Job {
         static final int SIGNED_OUT = 101, NOT_OWNED = 102, REPLACES = 103, OTHER_VERSION = 104;
 
         final Mode mode;
-        final String part;      /* "distribution/part" */
+        final String part;      /* SteamDownload.name() */
         final File target;
+        final List<String> voices, unwanted;   /* the ids of the packs the player chose, and of those still to be deleted first */
         final long done, total, toFetch;
         final int code;
         final String detail;
@@ -49,6 +56,8 @@ final class SteamDownload extends Work.Job {
             part = values.getProperty("part", "");
             mode = path.isEmpty() || part.isEmpty() ? Mode.NONE : found;
             target = new File(path);
+            voices = ids(values, "voices");
+            unwanted = ids(values, "unwanted");
             done = State.getLong(values, "done", 0);
             total = State.getLong(values, "total", 0);
             toFetch = State.getLong(values, "toFetch", 0);
@@ -60,6 +69,16 @@ final class SteamDownload extends Work.Job {
             version = values.getProperty("version", "");
             String left = values.getProperty("leftover", "");
             leftover = left.isEmpty() ? null : new File(left);
+        }
+
+        private static List<String> ids(Properties values, String key) {
+            String ids = values.getProperty(key, "");
+            return Arrays.asList(ids.isEmpty() ? new String[0] : ids.split(","));
+        }
+
+        private static void put(Properties values, String key, Collection<String> ids) {
+            if (ids.isEmpty()) values.remove(key);
+            else values.setProperty(key, String.join(",", ids));
         }
 
         /** What could not be written, as on a full device, which is just what the player has to be told. It holds until the
@@ -98,10 +117,14 @@ final class SteamDownload extends Work.Job {
 
         /** Whether the card is about it: something is on its way, however it stands. */
         boolean open() { return mode != Mode.NONE && mode != Mode.KEPT; }
+        boolean adding() { return part.endsWith(ADDING); }
+        /** The game's folder, whatever is on its way to it. */
+        File game() { return adding() ? SteamVoices.game(target) : target; }
         Failure failure() { return new Failure(code, detail, required, available); }
 
         /** givenUp: files of an earlier download that the player agreed to delete for this one, or null. */
-        static void start(File folder, String part, File target, String replace, String version, File givenUp) {
+        static void start(File folder, String part, File target, Collection<String> voices, Collection<String> unwanted, String replace,
+                          String version, File givenUp) {
             Record before = read(folder);
             boolean same = before.part.equals(part) && before.target.equals(target);
             change(folder, values -> {
@@ -111,6 +134,8 @@ final class SteamDownload extends Work.Job {
                     if (left != null && !left.equals(target)) values.setProperty("leftover", left.getPath());
                 }
                 forget(values);
+                put(values, "voices", voices);
+                put(values, "unwanted", unwanted);
                 if (replace.isEmpty()) values.remove("replace");
                 else values.setProperty("replace", replace);
                 if (version.isEmpty()) values.remove("version");
@@ -121,6 +146,7 @@ final class SteamDownload extends Work.Job {
             });
         }
 
+        static void deleted(File folder) { change(folder, values -> values.remove("unwanted")); }
         static void tidied(File folder) { change(folder, values -> values.remove("leftover")); }
 
         static void progress(File folder, long done, long total, long toFetch) {
@@ -160,20 +186,47 @@ final class SteamDownload extends Work.Job {
         NoAccess(int code, String detail) { super("the player is needed: " + code); this.code = code; this.detail = detail; }
     }
 
+    /** What is to come: a part of the game with the chosen voices, or only these for a game that is there. */
+    static final class Goal {
+        final Spec.Distribution distribution;
+        final Spec.Part part;
+        final List<SteamVoices.Pack> voices, unwanted;   /* unwanted: to be deleted from the game first */
+        final boolean adding;
+
+        Goal(Spec.Distribution distribution, Spec.Part part, List<SteamVoices.Pack> voices, boolean adding, List<SteamVoices.Pack> unwanted) {
+            this.distribution = distribution;
+            this.part = part;
+            this.voices = voices;
+            this.adding = adding;
+            this.unwanted = unwanted;
+        }
+
+        /** Whether an earlier download, as the record has it, is the same one, with the same voices. */
+        boolean same(Record before, File target) {
+            return before.part.equals(name()) && before.target.equals(target)
+                && new HashSet<>(before.voices).equals(SteamVoices.ids(voices));
+        }
+
+        String name() { return SteamDownload.name(distribution, part, adding); }
+        Map<Integer, List<String>> depots(JSONObject steam) {
+            return SteamVoices.depots(adding ? Collections.<Integer>emptyList() : SteamDepot.depots(steam, distribution.id, part.id), voices);
+        }
+    }
+
     /** One question to Steam about the game: signs in with the kept sign-in, looks for the licence and asks for the files. */
     static final class Question {
         private final Context context;
         private final int app;
-        private final List<Integer> depots;
-        private final Spec.Part part;
+        private final Map<Integer, List<String>> depots;
+        private final Goal goal;
         private SteamSession session;
         private boolean stopped;
 
-        Question(Context context, int app, List<Integer> depots, Spec.Part part) {
+        Question(Context context, int app, JSONObject steam, Goal goal) {
             this.context = context.getApplicationContext();
             this.app = app;
-            this.depots = depots;
-            this.part = part;
+            this.goal = goal;
+            depots = goal.depots(steam);
         }
 
         /** Blocks. Failure and NoAccess are final, any other IOException means that Steam did not answer. */
@@ -202,7 +255,7 @@ final class SteamDownload extends Work.Job {
                     boolean owns = opened.owns(app);
                     account.answered(name, owns);
                     if (!owns) throw new NoAccess(Record.NOT_OWNED);
-                    return SteamDepot.ask(opened, app, depots, part);
+                    return SteamDepot.ask(opened, app, depots, goal.part, goal.adding);
                 } finally { opened.close(); }
             } finally { SteamSession.leave(); }
         }
@@ -221,8 +274,7 @@ final class SteamDownload extends Work.Job {
 
     private final Context context;
     private final File folder;
-    private final Spec.Distribution distribution;
-    private final Spec.Part part;
+    private final Goal goal;
     private final Question question;
     private final JSONObject steam;
     private final Object lock = new Object();
@@ -242,12 +294,11 @@ final class SteamDownload extends Work.Job {
 
     /** plan: Steam's answer when the player was just asked with it, else null. mobile: also without Wi-Fi, for this run.
      *  replace, version, givenUp: as Record.start has it. */
-    SteamDownload(Context context, int app, JSONObject steam, Spec.Distribution distribution, Spec.Part part, File target,
-                  SteamDepot.Plan plan, boolean mobile, String replace, String version, File givenUp) {
+    SteamDownload(Context context, int app, JSONObject steam, Goal goal, File target, SteamDepot.Plan plan, boolean mobile,
+                  String replace, String version, File givenUp) {
         super(SteamTexts.t(context, SteamTexts.RUNNING), target);
         this.context = context.getApplicationContext();
-        this.distribution = distribution;
-        this.part = part;
+        this.goal = goal;
         this.plan = plan;
         this.mobile = mobile;
         this.steam = steam;
@@ -255,15 +306,16 @@ final class SteamDownload extends Work.Job {
         this.version = version;
         this.givenUp = givenUp;
         folder = State.folder(context);
-        question = new Question(context, app, SteamDepot.depots(steam, distribution.id, part.id), part);
+        question = new Question(context, app, steam, goal);
         Record before = Record.read(folder);
-        boolean same = before.part.equals(name(distribution, part)) && before.target.equals(target);
-        doneBefore = same ? before.done : 0;
+        boolean same = goal.same(before, target);
+        doneBefore = same ? before.done : plan != null ? Math.min(plan.size, Download.occupied(target, plan.items)) : 0;
         totalBefore = plan != null ? plan.size : same ? before.total : 0;
         toFetchBefore = plan != null ? toFetch(plan, doneBefore) : same ? before.toFetch : 0;
     }
 
-    static String name(Spec.Distribution d, Spec.Part p) { return d.id + "/" + p.id; }
+    /** "distribution/part", and whether only voices are added to it. */
+    static String name(Spec.Distribution d, Spec.Part p, boolean adding) { return d.id + "/" + p.id + (adding ? Record.ADDING : ""); }
 
     /** The current one, null when none runs. */
     static SteamDownload current() {
@@ -271,12 +323,19 @@ final class SteamDownload extends Work.Job {
         return job instanceof SteamDownload && !job.finished ? (SteamDownload) job : null;
     }
 
-    boolean of(Spec.Distribution d) { return d == distribution; }
+    boolean of(Spec.Distribution d) { return d == goal.distribution; }
+    /** The game's folder, whatever is on its way to it. */
+    File game() { return goal.adding ? SteamVoices.game(target) : target; }
 
     /* -------------------------------------------------------------- the work */
 
     @Override void work() throws Exception {
-        synchronized (SteamDownload.class) { Record.start(folder, name(distribution, part), target, replace, version, givenUp); }   /* tidy() */
+        synchronized (SteamDownload.class) { Record.start(folder, goal.name(), target, SteamVoices.ids(goal.voices), SteamVoices.ids(goal.unwanted), replace, version, givenUp); }   /* tidy() */
+        if (!goal.unwanted.isEmpty()) {
+            try { SteamVoices.remove(game(), goal.unwanted); }
+            catch (IOException e) { ended(e); throw e; }
+            Record.deleted(folder);
+        }
         /* Files of which the record knows nothing, as after the app's data was cleared. */
         if (doneBefore == 0 && Download.begun(target)) doneBefore = Download.occupied(target);
         Record.progress(folder, doneBefore, totalBefore, toFetchBefore);
@@ -297,7 +356,11 @@ final class SteamDownload extends Work.Job {
             String untested = SteamDepot.untested(SteamDepot.tested(steam), plan);
             if (!untested.isEmpty() && !untested.equals(version)) throw new NoAccess(Record.OTHER_VERSION, untested);
             Download run = new Download(target, plan.items, plan.servers, () -> mobile || wifi(context)) {
-                @Override void place() throws IOException { makeWay(); }
+                @Override void place() throws IOException { if (!goal.adding) makeWay(); }
+                @Override void commit(File files, File target) throws IOException {
+                    if (goal.adding) SteamVoices.place(files, game(), goal.voices);
+                    else super.commit(files, target);
+                }
                 @Override void noted() { Record.progress(folder, done, total, toFetch); }
             };
             synchronized (lock) {
@@ -305,7 +368,7 @@ final class SteamDownload extends Work.Job {
                 download = run;
             }
             run.run();
-            place(context, distribution, part, target);
+            place(context, goal, target);
         } catch (Throwable e) {
             ended(e);
             throw e;
@@ -330,8 +393,8 @@ final class SteamDownload extends Work.Job {
     }
 
     /** The files are there: the launcher plays from them. */
-    static void place(Context context, Spec.Distribution d, Spec.Part p, File target) {
-        if (!p.fixed) Install.choose(context, d, p, target);
+    static void place(Context context, Goal goal, File target) {
+        if (!goal.adding && !goal.part.fixed) Install.choose(context, goal.distribution, goal.part, target);
         Record.clear(State.folder(context));
     }
 
@@ -551,6 +614,6 @@ final class SteamDownload extends Work.Job {
     @Override void act() { end(Record.Mode.PAUSED); }
     @Override void timeUp() { end(Record.Mode.RUNNING); }
     @Override String[] ended(Context context) {
-        return new String[] {SteamTexts.t(context, SteamTexts.GAME_READY), SteamTexts.t(context, SteamTexts.TAP_TO_OPEN)};
+        return new String[] {SteamTexts.t(context, goal.adding ? SteamTexts.VOICES_READY : SteamTexts.GAME_READY), SteamTexts.t(context, SteamTexts.TAP_TO_OPEN)};
     }
 }

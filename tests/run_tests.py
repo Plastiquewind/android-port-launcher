@@ -247,7 +247,26 @@ def tool_checks(folder):
     launcher.validate(dict(spec, app=dict(spec["app"], steam=dict(tested, tested={"481": "9578530142956710099"}))))
     unnamed = dict(first, parts=[{k: v for k, v in first["parts"][0].items() if k != "needed"}] + first["parts"][1:])
     launcher.validate(dict(spec, app=dict(spec["app"], steam={"appId": 480, "depots": {depot_part: [481, 482]}})))
-    for wrong, why in ((broken, "an unknown renderer"),
+    part = first["parts"][0]
+    language = {"key": "voice_language", "type": "choice", "default": "EN", "choices": [{"value": v, "title": v} for v in ("EN", "FR", "DE")]}
+    french = {"id": "FR", "title": "Français", "depots": [482], "path": "GameData/Voices/French/", "size": 1000}
+    voices = {"part": depot_part, "base": "English", "note": {"en": "Texts come in every language."}, "option": "voice_language",
+              "packs": [french, dict(french, id="DE", title="Deutsch", depots=[483], path="GameData/Voices/German/")]}
+    spoken = dict(spec, options=spec["options"] + [language], distributions=[dict(first, parts=[dict(part, needed=part["needed"] + ["GameData/"])]
+                                                                                        + first["parts"][1:])] + spec["distributions"][1:])
+    speaks = lambda change: dict(spoken, app=dict(spec["app"], steam=dict(tested, voices=dict(voices, **change))))
+    packs = lambda change: speaks({"packs": [voices["packs"][1], dict(french, **change)]})
+    launcher.validate(speaks({}))
+    launcher.validate(dict(speaks({}), app=dict(spec["app"], steam=dict(tested, voices=voices, tested={"481": "1", "483": "2"}))))
+    for wrong, why in ((speaks({"part": "nothing"}), "voices of an unknown part"), (speaks({"base": ""}), "voices without the game's own"),
+                       (speaks({"option": "nothing"}), "voices of an unknown option"), (speaks({"packs": []}), "no voices to choose from"),
+                       (speaks({"pack": 1}), "an unknown voices setting"), (packs({"id": "IT"}), "voices the option does not know"),
+                       (packs({"id": "DE"}), "the same voices twice"), (packs({"depots": [481]}), "voices from the game's own depot"),
+                       (packs({"depots": []}), "voices without a depot"), (packs({"size": 0}), "voices without a size"),
+                       (packs({"path": "GameData/Voices/French"}), "a voices folder without its slash"), (packs({"path": "GameData/../x/"}), "voices outside"),
+                       (packs({"path": "GameData/Voices/"}), "voices whose folder holds others"), (packs({"path": "Other/"}), "voices that needed leaves out"),
+                       (packs({"path": part["required"][0].rsplit("/", 1)[0] + "/"}), "voices that hold what the game requires"),
+                       (broken, "an unknown renderer"),
                        (dict(spec, renderers=dict(spec["renderers"], default="panvk", modes=spec["renderers"]["modes"] + [panvk])),
                         "PanVK as the default renderer"),
                        (dict(spec, renderers=dict(spec["renderers"], modes=spec["renderers"]["modes"] + [dict(panvk, driver=5)])),

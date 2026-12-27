@@ -86,8 +86,8 @@ final class SteamDepot {
         return ids;
     }
 
-    /** Blocks; the account must own the app (SteamSession.owns). */
-    static Plan ask(SteamSession session, int app, List<Integer> depots, Spec.Part part) throws IOException, InterruptedException {
+    /** Blocks; the account must own the app (SteamSession.owns). depots, adding: as choose() has them. */
+    static Plan ask(SteamSession session, int app, Map<Integer, List<String>> depots, Spec.Part part, boolean adding) throws IOException, InterruptedException {
         KeyValue info = info(session, app);
         SteamApps apps = session.client().getHandler(SteamApps.class);
         SteamContent content = session.client().getHandler(SteamContent.class);
@@ -100,7 +100,7 @@ final class SteamDepot {
         List<Download.Depot> keys = new ArrayList<>();
         /* Not closed: that would end the session's own HTTP client, and with it every later request of the session. */
         Client cdn = new Client(session.client());
-        for (int depot : depots) {
+        for (int depot : depots.keySet()) {
             KeyValue open = info.get("depots").get(String.valueOf(depot)).get("manifests").get(BRANCH);
             String id = open.get("gid").asString();
             if (id == null) id = open.asString();
@@ -113,7 +113,7 @@ final class SteamDepot {
             keys.add(new Download.Depot(depot, key.getDepotKey()));
             plan.manifests.put(depot, id);
         }
-        choose(plan, manifests, keys, part);
+        choose(plan, manifests, keys, new ArrayList<>(depots.values()), part, adding);
         return plan;
     }
 
@@ -170,32 +170,37 @@ final class SteamDepot {
         return "https://" + host + (s.getPort() == 443 || s.getPort() <= 0 ? "" : ":" + s.getPort());
     }
 
-    /** Of all files those the part needs, by its paths, as an archive's would be chosen. A later depot's file replaces an
-     *  earlier one's, and a folder spelled in two ways becomes one: Windows sees no difference, Android does. */
-    static void choose(Plan plan, List<DepotManifest> manifests, List<Download.Depot> keys, Spec.Part part) throws IOException {
-        Map<String, String> spelled = new HashMap<>();
-        Map<String, FileData> files = new LinkedHashMap<>();
-        Map<String, Download.Depot> from = new HashMap<>();
+    /** Of all files those that are wanted: by the part's paths, as an archive's would be chosen, or, from a depot with folders
+     *  of its own (SteamVoices.depots), by these. adding: only such depots, for a game that is there already. A later depot's
+     *  file replaces an earlier one's, and a folder spelled in two ways becomes one: Windows sees no difference, Android does. */
+    static void choose(Plan plan, List<DepotManifest> manifests, List<Download.Depot> keys, List<List<String>> folders, Spec.Part part,
+                       boolean adding) throws IOException {
         List<String> names = new ArrayList<>();
         for (int i = 0; i < manifests.size(); ++i)
             for (FileData file : manifests.get(i).getFiles()) {
                 String path = Install.relative(file.getFileName());
                 if (path == null) throw new Failure(Failure.UNSAFE, file.getFileName());
-                if (path.isEmpty()) continue;
-                boolean folder = file.getFlags().contains(EDepotFileFlag.Directory);
-                names.add(Download.lower(path) + (folder ? "/" : ""));
-                if (folder || file.getFlags().contains(EDepotFileFlag.Symlink)) continue;
-                String same = spell(path, spelled);
-                files.put(same, file);
-                from.put(same, keys.get(i));
+                if (!path.isEmpty() && (adding || folders.get(i) == null))
+                    names.add(Download.lower(path) + (file.getFlags().contains(EDepotFileFlag.Directory) ? "/" : ""));
             }
-        String root = Install.root(names, part);
+        String root = adding ? above(names, folders) : Install.root(names, part);
         if (root == null) throw new Failure(Failure.NOT_FOUND, null);
         int above = root.split("/", -1).length - 1;
+        Map<String, String> spelled = new HashMap<>();
+        Map<String, FileData> files = new LinkedHashMap<>();
+        Map<String, Download.Depot> from = new HashMap<>();
+        for (int i = 0; i < manifests.size(); ++i)
+            for (FileData file : manifests.get(i).getFiles()) {
+                String path = Install.relative(file.getFileName());
+                if (path.isEmpty() || file.getFlags().contains(EDepotFileFlag.Directory) || file.getFlags().contains(EDepotFileFlag.Symlink)) continue;
+                path = spell(path, spelled);   /* files that are not wanted have a say too, so that a folder's name never depends on the choice */
+                if (!Download.lower(path).startsWith(root)) continue;
+                path = Install.strip(path, above);
+                if (path.isEmpty() || !(folders.get(i) == null ? Install.wanted(path, part.needed) : below(path, folders.get(i)))) continue;
+                files.put(path, file);
+                from.put(path, keys.get(i));
+            }
         for (Map.Entry<String, FileData> each : files.entrySet()) {
-            if (!Download.lower(each.getKey()).startsWith(root)) continue;
-            String path = Install.strip(each.getKey(), above);
-            if (path.isEmpty() || !Install.wanted(path, part.needed)) continue;
             FileData file = each.getValue();
             List<ChunkData> chunks = new ArrayList<>(file.getChunks());
             chunks.sort(Comparator.comparingLong(ChunkData::getOffset));
@@ -205,17 +210,36 @@ final class SteamDepot {
                     c.getCompressedLength()));
                 plan.packed += c.getCompressedLength();
             }
-            plan.items.add(new Download.Item(path, file.getTotalSize(), pieces));
+            plan.items.add(new Download.Item(each.getKey(), file.getTotalSize(), pieces));
             plan.size += file.getTotalSize();
         }
         /* Files, not only names of folders: the launcher would miss them in the finished game. */
-        for (String required : part.required) {
+        List<String> musts = new ArrayList<>();
+        if (!adding) musts.addAll(part.required);
+        for (List<String> of : folders) if (of != null) musts.addAll(of);
+        for (String required : musts) {
             String want = Download.lower(required);
             boolean found = false;
             for (Download.Item item : plan.items)
                 found |= want.endsWith("/") ? Download.lower(item.path).startsWith(want) : Download.lower(item.path).equals(want);
             if (!found) throw new Failure(Failure.NOT_FOUND, required);
         }
+    }
+
+    private static boolean below(String path, List<String> folders) {
+        for (String folder : folders) if (Download.lower(path).startsWith(Download.lower(folder))) return true;
+        return false;
+    }
+
+    /** The folder ("" or "a/b/") of a depot in which these folders are; null when they are nowhere. */
+    private static String above(List<String> names, List<List<String>> folders) {
+        for (List<String> of : folders) for (String folder : of) for (String name : names) {
+            String want = Download.lower(folder);
+            if (name.startsWith(want)) return "";
+            int at = name.indexOf("/" + want);
+            if (at >= 0) return name.substring(0, at + 1);
+        }
+        return null;
     }
 
     /** The path with each of its folders, and itself, as they were spelled first. */

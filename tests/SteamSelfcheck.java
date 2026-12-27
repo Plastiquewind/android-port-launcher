@@ -227,12 +227,14 @@ public final class SteamSelfcheck {
         check(merged.getService("Cipher", "RSA") != null && merged.getService("MessageDigest", "SHA-1") != null, "all that the protocol uses");
     }
 
+    private static final List<String> NONE = Collections.emptyList();
+
     /** What the launcher remembers of a download of the game. */
     private static void record(File folder) {
         final File target = new File(folder, "Games/One");
         SteamDownload.Record none = SteamDownload.Record.read(folder);
         check(none.mode == SteamDownload.Record.Mode.NONE && !none.open(), "nothing is on its way at first");
-        SteamDownload.Record.start(folder, "main/game", target, "", "", null);
+        SteamDownload.Record.start(folder, "main/game", target, NONE, NONE, "", "", null);
         SteamDownload.Record.progress(folder, 70, 100, 25);
         SteamDownload.Record run = SteamDownload.Record.read(folder);
         check(run.mode == SteamDownload.Record.Mode.RUNNING && run.open() && run.part.equals("main/game") && run.target.equals(target)
@@ -245,16 +247,16 @@ public final class SteamSelfcheck {
         SteamDownload.Record kept = SteamDownload.Record.read(folder);
         check(kept.mode == SteamDownload.Record.Mode.KEPT && !kept.open() && kept.code == 0 && kept.required == -1 && kept.done == 70,
             "given up, but kept: the failure is forgotten, the bytes are not");
-        SteamDownload.Record.start(folder, "main/game", target, "", "", null);
+        SteamDownload.Record.start(folder, "main/game", target, NONE, NONE, "", "", null);
         check(SteamDownload.Record.read(folder).done == 70, "the same download goes on from there");
-        SteamDownload.Record.start(folder, "main/game", new File(folder, "Games/Two"), "1-ab", "", null);
+        SteamDownload.Record.start(folder, "main/game", new File(folder, "Games/Two"), NONE, NONE, "1-ab", "", null);
         check(SteamDownload.Record.read(folder).done == 0, "another folder starts from nothing");
         check("1-ab".equals(SteamDownload.Record.read(folder).replace) && SteamDownload.Record.read(folder).leftover == null, "agreed to replace; what runs is not a leftover");
         SteamDownload.Record.set(folder, SteamDownload.Record.Mode.KEPT);
-        SteamDownload.Record.start(folder, "main/game", target, "", "", new File(folder, "Games/Two"));
+        SteamDownload.Record.start(folder, "main/game", target, NONE, NONE, "", "", new File(folder, "Games/Two"));
         check(new File(folder, "Games/Two").equals(SteamDownload.Record.read(folder).leftover) && SteamDownload.Record.read(folder).replace.isEmpty(),
             "files that were kept elsewhere are remembered until they are deleted");
-        SteamDownload.Record.start(folder, "main/game", target, "", "", null);
+        SteamDownload.Record.start(folder, "main/game", target, NONE, NONE, "", "", null);
         check(SteamDownload.Record.read(folder).leftover != null, "also over a restart");
         SteamDownload.Record.clear(folder);
         check(SteamDownload.Record.read(folder).leftover != null && !SteamDownload.Record.read(folder).open(), "and after the download, as with a memory card that is out");
@@ -265,12 +267,12 @@ public final class SteamSelfcheck {
         check(!one.isEmpty() && one.equals(SteamDownload.content(other)), "the same content is known again");
         check(new File(other, "two").mkdir() && !one.equals(SteamDownload.content(other)), "a yes does not count for other content");
         check(new File(other, "two").delete() && new File(other, "one").delete() && other.delete(), "cleaned up");
-        SteamDownload.Record.start(folder, "main/game", target, "", "481:7", null);
+        SteamDownload.Record.start(folder, "main/game", target, NONE, NONE, "", "481:7", null);
         SteamDownload.Record.set(folder, SteamDownload.Record.Mode.PAUSED);
         check("481:7".equals(SteamDownload.Record.read(folder).version), "a yes to an untested version holds over a pause");
         SteamDownload.Record.failed(folder, SteamDownload.Record.OTHER_VERSION, new Failure(Failure.IO, "481:8"));
         check("481:8".equals(SteamDownload.Record.read(folder).detail) && "481:7".equals(SteamDownload.Record.read(folder).version), "another one is asked about");
-        SteamDownload.Record.start(folder, "main/game", target, "", "", null);
+        SteamDownload.Record.start(folder, "main/game", target, NONE, NONE, "", "", null);
         check(SteamDownload.Record.read(folder).version.isEmpty(), "no yes, none kept");
         SteamDownload.Record.clear(folder);
         SteamDownload.Silence silence = new SteamDownload.Silence();
@@ -278,22 +280,22 @@ public final class SteamSelfcheck {
         check(silence.lasts(5, 1001 + 15 * 60_000L) && !silence.lasts(6, 1002 + 15 * 60_000L), "the device sleeps until something arrives");
         SteamDownload.Record.tidied(folder);
         check(SteamDownload.Record.read(folder).leftover == null, "and then forgotten");
-        SteamDownload.Record.start(folder, "main/game", target, "1-ab", "", null);
-        SteamDownload.Record.start(folder, "main/game", target, "", "", null);
+        SteamDownload.Record.start(folder, "main/game", target, NONE, NONE, "1-ab", "", null);
+        SteamDownload.Record.start(folder, "main/game", target, NONE, NONE, "", "", null);
         check(SteamDownload.Record.read(folder).replace.isEmpty(), "a yes to replacing is not kept for the next time");
         SteamDownload.Record.set(folder, SteamDownload.Record.Mode.KEPT);
-        SteamDownload.Record.start(folder, "main/game", new File(folder, "Games/Three"), "", "", null);
+        SteamDownload.Record.start(folder, "main/game", new File(folder, "Games/Three"), NONE, NONE, "", "", null);
         check(SteamDownload.Record.read(folder).leftover == null, "kept files are not deleted without a yes");
-        SteamDownload.Record.start(folder, "main/game", target, "", "", null);
+        SteamDownload.Record.start(folder, "main/game", target, NONE, NONE, "", "", null);
         State.update(folder, SteamDownload.Record.FILE, values -> values.setProperty("mode", "SOMETHING"));
         check(!SteamDownload.Record.read(folder).open(), "an unknown state is none");
-        SteamDownload.Record.start(folder, "main/game", target, "", "", null);
+        SteamDownload.Record.start(folder, "main/game", target, NONE, NONE, "", "", null);
         File work = new File(target.getPath() + Download.FOLDER, "files");
         check(work.mkdirs() && Download.begun(target), "files of a download");
         SteamDownload.delete(folder, target);
         check(!Download.begun(target) && SteamDownload.Record.read(folder).mode == SteamDownload.Record.Mode.NONE, "deleted with its record");
 
-        SteamDownload.Record.start(folder, "main/game", target, "", "", null);
+        SteamDownload.Record.start(folder, "main/game", target, NONE, NONE, "", "", null);
         File blocked = new File(folder, "steam-download.tmp");
         check(blocked.mkdir(), "nothing can be written, as on a full device");
         SteamDownload.Record.failed(folder, Failure.FULL, new Failure(Failure.FULL, null, 30, 0));
@@ -304,6 +306,29 @@ public final class SteamSelfcheck {
         SteamDownload.Record written = SteamDownload.Record.read(folder);
         check(written.code == Failure.FULL && written.done == 5 && "FAILED".equals(State.read(folder, SteamDownload.Record.FILE).getProperty("mode")),
             "and it is written later");
+        SteamDownload.Record.clear(folder);
+
+        SteamDownload.Record.start(folder, "main/game:voices", SteamVoices.target(target), Arrays.asList("FR", "DE"), Arrays.asList("ES"), "", "", null);
+        SteamDownload.Record.set(folder, SteamDownload.Record.Mode.PAUSED);
+        SteamDownload.Record voices = SteamDownload.Record.read(folder);
+        check(voices.voices.equals(Arrays.asList("FR", "DE")) && voices.adding() && voices.game().equals(target) && !voices.target.equals(target),
+            "the chosen voices hold over a pause, and wait beside the game");
+        check(voices.unwanted.equals(Arrays.asList("ES")), "and so do those that are still to be deleted");
+        SteamDownload.Record.deleted(folder);
+        check(SteamDownload.Record.read(folder).unwanted.isEmpty(), "until they are");
+        Spec.Distribution d = new Spec.Distribution();
+        d.id = "main";
+        Spec.Part p = new Spec.Part();
+        p.id = "game";
+        SteamVoices.Pack fr = new SteamVoices.Pack("FR", "French", "a/", 1, 2), de = new SteamVoices.Pack("DE", "German", "b/", 1, 3);
+        SteamDownload.Record now = SteamDownload.Record.read(folder);
+        check(new SteamDownload.Goal(d, p, Arrays.asList(de, fr), true, Collections.emptyList()).same(now, now.target)
+            && !new SteamDownload.Goal(d, p, Arrays.asList(de), true, Collections.emptyList()).same(now, now.target)
+            && !new SteamDownload.Goal(d, p, Arrays.asList(de, fr), false, Collections.emptyList()).same(now, now.target),
+            "another choice is another download");
+        SteamDownload.Record.start(folder, "main/game", target, NONE, NONE, "", "", null);
+        check(SteamDownload.Record.read(folder).voices.isEmpty() && !SteamDownload.Record.read(folder).adding()
+            && SteamDownload.Record.read(folder).game().equals(target), "no choice, none kept");
         SteamDownload.Record.clear(folder);
 
         SteamDepot.Plan plan = new SteamDepot.Plan();

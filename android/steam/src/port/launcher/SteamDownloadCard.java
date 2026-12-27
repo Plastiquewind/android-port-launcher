@@ -1,16 +1,23 @@
 package port.launcher;
 
 import android.app.AlertDialog;
+import android.content.res.ColorStateList;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.Gravity;
 import android.view.View;
+import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import java.io.File;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import org.json.JSONObject;
 
 /** The download of the game in the Game files card: the button that offers it, the questions before it, and the card while
@@ -46,26 +53,27 @@ final class SteamDownloadCard {
 
     /** From the button to the start: Steam's answer and the folder. */
     private final class Asked {
-        final Spec.Distribution distribution;
-        final Spec.Part part;
+        final SteamDownload.Goal goal;
         final SteamDownload.Question question;
         SteamDepot.Plan plan;
         File target, givenUp;
         String version = "";   /* the untested one that the player wants all the same */
 
-        Asked(Spec.Distribution distribution, Spec.Part part) {
-            this.distribution = distribution;
-            this.part = part;
-            question = new SteamDownload.Question(launcher, app, depots(distribution, part), part);
+        Asked(SteamDownload.Goal goal) {
+            this.goal = goal;
+            question = new SteamDownload.Question(launcher, app, steam, goal);
         }
+        Asked again() { return new Asked(goal); }
+        File game() { return goal.adding ? SteamVoices.game(target) : target; }
 
         /** Bytes of an earlier download in this folder: as noted, or what its files take when nothing is known of them. */
         long there() {
             if (!Download.begun(target)) return 0;
             SteamDownload.Record before = record();
-            boolean known = before.part.equals(SteamDownload.name(distribution, part)) && before.target.equals(target) && before.done > 0;
-            return Math.min(known ? before.done : Download.occupied(target), plan.size);
+            return Math.min(goal.same(before, target) && before.done > 0 ? before.done : here(), plan.size);
         }
+        /** What the files that are of use now take there. */
+        long here() { return Download.occupied(target, plan.items); }
         long toFetch() { return SteamDownload.toFetch(plan, there()); }
     }
 
@@ -74,6 +82,8 @@ final class SteamDownloadCard {
     private String size(long bytes) { return Texts.size(launcher, bytes); }
     private SteamDownload.Record record() { return SteamDownload.Record.read(State.folder(launcher)); }
     private List<Integer> depots(Spec.Distribution d, Spec.Part p) { return SteamDepot.depots(steam, d.id, p.id); }
+    private SteamVoices voices(Spec.Distribution d, Spec.Part p) { return SteamVoices.of(steam, d.id, p.id); }
+    private File game(Spec.Distribution d, Spec.Part p) { return Install.folder(launcher, Spec.get(launcher), d, p); }
 
     void close() {
         drop();
@@ -114,9 +124,140 @@ final class SteamDownloadCard {
 
     private void begin(Spec.Distribution d, Spec.Part p) {
         if (!launcher.idle() || !launcher.filesAllowed()) return;
-        if (card.status().signedIn) ask(new Asked(d, p));
-        else card.signIn(() -> ask(new Asked(d, p)));
+        signedIn(() -> {
+            if (voices(d, p) != null) choose(d, p, null);
+            else ask(new Asked(new SteamDownload.Goal(d, p, Collections.emptyList(), false, Collections.emptyList())));
+        });
     }
+
+    private void signedIn(Runnable next) {
+        if (card.status().signedIn) next.run();
+        else card.signIn(next);
+    }
+
+    /* ----------------------------------------------------------- the voices */
+
+    /** The button for a game that is there: its voices come and go. */
+    View more(Spec.Distribution d, boolean idle) {
+        if (record().open()) return null;
+        for (Spec.Part p : d.parts) {
+            if (voices(d, p) == null || !Install.mount(launcher, d, p).isEmpty()) continue;
+            File game = game(d, p), beside = game.getParentFile();
+            if (!game.canWrite() || beside == null || !beside.canWrite()) continue;   /* packs wait beside it */
+            TextView button = ui.button(t(SteamTexts.VOICES), Ui.SECONDARY, () -> {
+                if (launcher.idle() && launcher.filesAllowed()) choose(d, p, game);
+            });
+            Ui.enable(button, idle);
+            return ui.buttons(button);
+        }
+        return null;
+    }
+
+    /** The list of voices, for a game that is to come (null) or one that is there. */
+    private void choose(Spec.Distribution d, Spec.Part p, File game) {
+        drop();
+        SteamVoices voices = voices(d, p);
+        Set<String> there = game == null ? Collections.emptySet() : SteamVoices.ids(voices.there(game));
+        Set<String> chosen = new LinkedHashSet<>(there);
+        SteamDownload.Record before = record();
+        /* An earlier download that was given up knows the choice; else the game's language counts, before its first download. */
+        boolean kept = before.mode == SteamDownload.Record.Mode.KEPT && before.part.equals(SteamDownload.name(d, p, game != null))
+            && (game == null || before.game().equals(game)) && Download.begun(before.target);
+        if (kept) chosen.addAll(before.voices);
+        else if (game == null) for (Spec.Option o : Spec.get(launcher).options)
+            if (o.key.equals(voices.option)) chosen.add(Launch.option(launcher, o));
+        LinearLayout box = column();
+        String note = game == null ? Texts.of(launcher, voices.note) : "";
+        if (!note.isEmpty()) box.addView(ui.label(note, 15, 0xDDFFFFFF));
+        View[] first = new View[1];
+        voice(box, Texts.of(launcher, voices.base), t(game == null ? SteamTexts.ALWAYS : SteamTexts.HERE), true, null);
+        for (SteamVoices.Pack pack : voices.packs) {
+            boolean here = there.contains(pack.id);
+            String size = size(here ? SteamVoices.size(game, Collections.singletonList(pack)) : pack.size);
+            TextView[] state = new TextView[1];
+            state[0] = voice(box, Texts.of(launcher, pack.title), here && chosen.contains(pack.id) ? fmt(SteamTexts.HERE_SIZE, size) : size,
+                chosen.contains(pack.id), on -> {
+                    if (on) chosen.add(pack.id);
+                    else chosen.remove(pack.id);
+                    if (here) state[0].setText(on ? fmt(SteamTexts.HERE_SIZE, size) : t(SteamTexts.GOES));
+                    ((LinearLayout) state[0].getParent()).getChildAt(0).setContentDescription(Texts.of(launcher, pack.title) + ", " + state[0].getText());
+                });
+            if (first[0] == null) first[0] = (View) state[0].getParent();
+        }
+        ScrollView scroll = new ScrollView(launcher);
+        scroll.setFocusable(false);
+        scroll.addView(box);
+        show(ui.dialog().setTitle(t(SteamTexts.WHICH_VOICES)).setView(scroll).setNegativeButton(Texts.t(launcher, Texts.CANCEL), null)
+            .setPositiveButton(t(SteamTexts.NEXT), (w, b) -> {
+                List<SteamVoices.Pack> wanted = voices.pick(chosen), unwanted = new ArrayList<>();
+                if (game != null) for (SteamVoices.Pack pack : voices.packs) {
+                    if (!there.contains(pack.id)) continue;
+                    if (!wanted.remove(pack)) unwanted.add(pack);
+                }
+                if (game != null && wanted.isEmpty()) {
+                    /* What was kept of an earlier download is not wanted any more either. */
+                    if (kept && launcher.idle()) delete(before);
+                    if (!unwanted.isEmpty()) remove(voices, game, unwanted);
+                    return;
+                }
+                if (!unwanted.isEmpty() && gameRuns()) return;
+                signedIn(() -> ask(new Asked(new SteamDownload.Goal(d, p, wanted, game != null, unwanted))));
+            }), AlertDialog.BUTTON_POSITIVE);
+        /* A gamepad starts in the list of a game that is there, where something is to be changed. */
+        if (game != null && first[0] != null) card.focus(((LinearLayout) first[0]).getChildAt(0));
+    }
+
+    /** One line of the list; returns the text at its end. Without a sink it cannot be changed. */
+    private TextView voice(LinearLayout box, String title, String state, boolean on, Ui.BoolSink sink) {
+        LinearLayout row = new LinearLayout(launcher);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        CheckBox check = new CheckBox(ui.dialog().getContext());
+        check.setText(title);
+        check.setTextSize(15);
+        check.setTextColor(0xDDFFFFFF);
+        check.setButtonTintList(new ColorStateList(new int[][] {{android.R.attr.state_checked}, {}}, new int[] {ui.accent, 0xB0FFFFFF}));
+        check.setChecked(on);
+        check.setContentDescription(title + ", " + state);   /* read out with it */
+        check.setMinHeight(ui.dp(44));
+        check.setPadding(ui.dp(8), 0, ui.dp(8), 0);
+        TextView end = ui.label(state, 14, 0x99FFFFFF);
+        end.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        row.addView(check, new LinearLayout.LayoutParams(0, -2, 1));
+        row.addView(end, new LinearLayout.LayoutParams(-2, -2));
+        if (sink == null) Ui.enable(row, false);
+        if (sink == null) check.setEnabled(false);
+        else {
+            check.setOnCheckedChangeListener((v, now) -> sink.set(now));
+            row.setOnClickListener(v -> check.toggle());
+            row.setFocusable(false);
+        }
+        box.addView(row);
+        return end;
+    }
+
+    private boolean gameRuns() {
+        if (!SteamSync.gameRuns(launcher)) return false;
+        Toast.makeText(launcher, t(SteamTexts.GAME_RUNS), Toast.LENGTH_LONG).show();
+        return true;
+    }
+
+    private void remove(SteamVoices voices, File game, List<SteamVoices.Pack> packs) {
+        if (gameRuns()) return;
+        show(ui.dialog().setTitle(t(SteamTexts.DELETE_VOICES))
+            .setMessage(fmt(SteamTexts.DELETE_VOICES_WHY, titles(packs), size(SteamVoices.size(game, packs)), Texts.of(launcher, voices.base)))
+            .setNegativeButton(Texts.t(launcher, Texts.CANCEL), null)
+            .setPositiveButton(Texts.t(launcher, Texts.DELETE), (d, w) -> {
+                if (launcher.idle() && !gameRuns()) launcher.startJob(new SteamVoices.Removal(Texts.t(launcher, Texts.JOB_CLEAN), game, packs));
+            }), AlertDialog.BUTTON_NEGATIVE);
+    }
+
+    private String titles(List<SteamVoices.Pack> packs) {
+        StringBuilder all = new StringBuilder();
+        for (SteamVoices.Pack p : packs) all.append(all.length() == 0 ? "" : ", ").append(Texts.of(launcher, p.title));
+        return all.toString();
+    }
+
+    /* ------------------------------------------------------------ the question */
 
     private void ask(Asked about) {
         drop();
@@ -156,32 +297,33 @@ final class SteamDownloadCard {
     private void refused(Asked about, Throwable why) {
         if (why instanceof SteamDownload.NoAccess) {
             asked = null;
-            Runnable again = () -> card.signIn(() -> ask(new Asked(about.distribution, about.part)));
+            Runnable again = () -> card.signIn(() -> ask(about.again()));
             if (((SteamDownload.NoAccess) why).code == SteamDownload.Record.SIGNED_OUT) { again.run(); return; }
-            show(ui.dialog().setTitle(t(SteamTexts.NOT_OWNER)).setMessage(notOwner(about.distribution))
+            show(ui.dialog().setTitle(t(SteamTexts.NOT_OWNER)).setMessage(notOwner(about.goal.distribution, about.goal.adding))
                 .setNeutralButton(t(SteamTexts.OTHER_ACCOUNT), (d, w) -> again.run())
                 .setPositiveButton(Texts.t(launcher, Texts.OK), null), AlertDialog.BUTTON_POSITIVE);
             return;
         }
         AlertDialog.Builder told = ui.dialog().setNegativeButton(Texts.t(launcher, Texts.CANCEL), (d, w) -> drop()).setOnCancelListener(d -> drop());
-        if (why instanceof Failure) told.setMessage(failure((Failure) why));
+        if (why instanceof Failure) told.setMessage(failure((Failure) why, about.goal.adding));
         else told.setTitle(t(SteamTexts.UNANSWERED)).setMessage(t(SteamTexts.NO_CONNECTION))
-            .setPositiveButton(t(SteamTexts.TRY_NOW), (d, w) -> ask(new Asked(about.distribution, about.part)));
+            .setPositiveButton(t(SteamTexts.TRY_NOW), (d, w) -> ask(about.again()));
         show(told, why instanceof Failure ? AlertDialog.BUTTON_NEGATIVE : AlertDialog.BUTTON_POSITIVE);
     }
 
     /** The launcher's own words for these are about an archive. */
-    private String failure(Failure f) {
+    private String failure(Failure f, boolean adding) {
         switch (f.code) {
         case Failure.METHOD: case Failure.CORRUPT: case Failure.UNSAFE: case Failure.NOT_FOUND:
-            return fmt(SteamTexts.UNUSABLE, f.detail == null || f.detail.isEmpty() ? "–" : f.detail);
+            return fmt(adding ? SteamTexts.VOICES_UNUSABLE : SteamTexts.UNUSABLE, f.detail == null || f.detail.isEmpty() ? "–" : f.detail);
         default: return Texts.failure(launcher, f);
         }
     }
 
-    private String notOwner(Spec.Distribution d) {
+    private String notOwner(Spec.Distribution d, boolean adding) {
         String name = card.status().name;
-        return fmt(SteamTexts.NOT_OWNER_WHY, name.isEmpty() ? t(SteamTexts.THIS_ACCOUNT) : name, Texts.of(launcher, d.title));
+        String why = fmt(SteamTexts.NOT_OWNER_WHY, name.isEmpty() ? t(SteamTexts.THIS_ACCOUNT) : name, Texts.of(launcher, d.title));
+        return adding ? why.split("\n")[0] : why;   /* a folder or an archive is no other way to voices */
     }
 
     /* ------------------------------------------------------------ the folder */
@@ -189,12 +331,14 @@ final class SteamDownloadCard {
     /** Where an earlier download got to, else where the launcher looks for the game. A folder with other things in it is left
      *  alone: the game gets one beside it. */
     private File first(Asked about) {
+        SteamDownload.Goal goal = about.goal;
+        if (goal.adding) return SteamVoices.target(game(goal.distribution, goal.part));
         SteamDownload.Record before = record();
-        if (before.mode == SteamDownload.Record.Mode.KEPT && before.part.equals(SteamDownload.name(about.distribution, about.part))
+        if (before.mode == SteamDownload.Record.Mode.KEPT && before.part.equals(goal.name())
             && Download.begun(before.target)) return before.target;
-        File folder = Install.folder(launcher, Spec.get(launcher), about.distribution, about.part);
+        File folder = game(goal.distribution, goal.part);
         String[] inside = folder.list();
-        if (about.part.fixed || !folder.exists() || inside != null && inside.length == 0) return folder;
+        if (goal.part.fixed || !folder.exists() || inside != null && inside.length == 0) return folder;
         return Install.target(folder.getParentFile(), folder.getName());
     }
 
@@ -205,7 +349,7 @@ final class SteamDownloadCard {
         if (about == null || about.plan == null) return;
         if (chosen != null) {
             Spec spec = Spec.get(launcher);
-            String name = spec.storage.isEmpty() ? about.part.id : spec.storage;
+            String name = spec.storage.isEmpty() ? about.goal.part.id : spec.storage;
             File target = Install.target(chosen, name), parent = target.getParentFile();
             /* The files wait beside their folder, which is not possible for a whole card. */
             if (target.equals(chosen) && (parent == null || !parent.canWrite())) target = new File(chosen, name);
@@ -220,43 +364,50 @@ final class SteamDownloadCard {
 
     private void question() {
         Asked about = asked;
-        long free = Storage.free(about.target), needed = Math.max(0, about.plan.size - Download.occupied(about.target));
+        SteamDownload.Goal goal = about.goal;
+        long gone = goal.unwanted.isEmpty() ? 0 : SteamVoices.size(about.game(), goal.unwanted);
+        long free = Storage.free(about.target) + gone, needed = Math.max(0, about.plan.size - about.here());
         AlertDialog.Builder builder = ui.dialog().setNegativeButton(Texts.t(launcher, Texts.CANCEL), (d, w) -> drop())
             .setOnCancelListener(d -> drop());
-        if (!about.part.fixed) builder.setNeutralButton(t(SteamTexts.OTHER_FOLDER), (d, w) -> otherFolder());
+        if (!goal.part.fixed && !goal.adding) builder.setNeutralButton(t(SteamTexts.OTHER_FOLDER), (d, w) -> otherFolder());
         if (free < needed + SPARE) {
             show(builder.setTitle(t(SteamTexts.NO_SPACE)).setMessage(fmt(SteamTexts.SPACE_WHY, size(needed + SPARE), size(free))),
                 AlertDialog.BUTTON_NEGATIVE);
             return;
         }
         LinearLayout box = column();
-        String title = Texts.of(launcher, about.distribution.title), name = card.status().name;
+        String title = Texts.of(launcher, goal.distribution.title), name = card.status().name;
         box.addView(ui.label(name.isEmpty() ? title : fmt(SteamTexts.OWNED_BY, title, name), 15, 0xDDFFFFFF));
         LinearLayout rows = new LinearLayout(launcher);
         rows.setOrientation(LinearLayout.VERTICAL);
         rows.setPadding(0, ui.dp(8), 0, ui.dp(8));
+        SteamVoices voices = voices(goal.distribution, goal.part);
+        if (goal.adding) row(rows, SteamTexts.ROW_VOICES, titles(goal.voices));
+        else if (voices != null) row(rows, SteamTexts.ROW_VOICES, Texts.of(launcher, voices.base) + (goal.voices.isEmpty() ? "" : ", " + titles(goal.voices)));
         row(rows, SteamTexts.ROW_DOWNLOAD, size(about.toFetch()));
         row(rows, SteamTexts.ROW_DEVICE, fmt(SteamTexts.ROW_SPACE, size(about.plan.size), size(free)));
-        row(rows, SteamTexts.ROW_FOLDER, about.target.getPath());
+        if (gone > 0) row(rows, SteamTexts.ROW_GOES, titles(goal.unwanted) + ", " + size(gone));
+        row(rows, SteamTexts.ROW_FOLDER, about.game().getPath());
         box.addView(rows);
-        String replace = SteamDownload.content(about.target);
+        String replace = goal.adding ? "" : SteamDownload.content(about.target);
         SteamDownload.Record before = record();
         boolean givesUp = before.mode == SteamDownload.Record.Mode.KEPT && !before.target.equals(about.target) && Download.begun(before.target);
         about.givenUp = givesUp ? before.target : null;
-        String why = t(SteamTexts.GET_WHY) + (!replace.isEmpty() ? "\n\n" + Texts.t(launcher, Texts.REPLACE) : "")
-            + (givesUp ? "\n\n" + fmt(SteamTexts.GIVES_UP, size(Download.occupied(before.target)), before.target.getPath()) : "");
+        String why = t(goal.adding ? SteamTexts.VOICES_WHY : SteamTexts.GET_WHY) + (!replace.isEmpty() ? "\n\n" + Texts.t(launcher, Texts.REPLACE) : "")
+            + (givesUp ? "\n\n" + fmt(SteamTexts.GIVES_UP, size(Download.occupied(before.target)), before.game().getPath()) : "");
         box.addView(ui.label(launcher.withNotificationNote(why), 15, 0xDDFFFFFF));
         ScrollView scroll = new ScrollView(launcher);
         scroll.setFocusable(false);
         scroll.addView(box);
-        show(builder.setTitle(t(SteamTexts.GET_ASK)).setView(scroll).setPositiveButton(Texts.t(launcher, Texts.DOWNLOAD), (d, w) -> {
+        show(builder.setTitle(t(goal.adding ? SteamTexts.VOICES_ASK : SteamTexts.GET_ASK)).setView(scroll).setPositiveButton(Texts.t(launcher, Texts.DOWNLOAD), (d, w) -> {
+            if (!goal.unwanted.isEmpty() && gameRuns()) { drop(); return; }
             if (SteamDownload.wifi(launcher)) start(about, false, replace);
             else mobile(about.toFetch(), mobile -> start(about, mobile, replace), this::drop);
         }), AlertDialog.BUTTON_POSITIVE);
     }
 
     private void version(Asked about, String untested) {
-        show(ui.dialog().setTitle(t(SteamTexts.OTHER_VERSION)).setMessage(t(SteamTexts.OTHER_VERSION_WHY))
+        show(ui.dialog().setTitle(t(SteamTexts.OTHER_VERSION)).setMessage(t(about.goal.adding ? SteamTexts.VOICES_VERSION : SteamTexts.OTHER_VERSION_WHY))
             .setNegativeButton(Texts.t(launcher, Texts.CANCEL), (d, w) -> drop())
             .setPositiveButton(t(SteamTexts.GET_ANYWAY), (d, w) -> { about.version = untested; question(); })
             .setOnCancelListener(d -> drop()), AlertDialog.BUTTON_NEGATIVE);
@@ -280,12 +431,12 @@ final class SteamDownloadCard {
 
     private void start(Asked about, boolean mobile, String replace) {
         asked = null;
-        start(about.distribution, about.part, about.target, about.plan, mobile, replace, about.version, about.givenUp);
+        start(about.goal, about.target, about.plan, mobile, replace, about.version, about.givenUp);
     }
 
-    private void start(Spec.Distribution d, Spec.Part p, File target, SteamDepot.Plan plan, boolean mobile, String replace, String version, File givenUp) {
+    private void start(SteamDownload.Goal goal, File target, SteamDepot.Plan plan, boolean mobile, String replace, String version, File givenUp) {
         if (!launcher.idle()) return;
-        launcher.startJob(new SteamDownload(launcher, app, steam, d, p, target, plan, mobile, replace, version, givenUp));
+        launcher.startJob(new SteamDownload(launcher, app, steam, goal, target, plan, mobile, replace, version, givenUp));
     }
 
     /* -------------------------------------------------- files on their way */
@@ -298,7 +449,7 @@ final class SteamDownloadCard {
         if (asking && job == null) dismiss();
         if (job != null ? !job.of(d) : !record.open() || find(record, d) == null) return false;
         if (job != null) { running(box, job); return true; }
-        box.addView(ui.label(record.target.getPath(), 12, ui.muted));
+        box.addView(ui.label(record.game().getPath(), 12, ui.muted));
         if (record.mode == SteamDownload.Record.Mode.DELETING) {
             delete(record);   /* the word may have come when the download was ending by itself */
             box.addView(ui.label(Texts.t(launcher, Texts.JOB_CLEAN), 15, ui.text));
@@ -318,10 +469,10 @@ final class SteamDownloadCard {
             String why;
             if (full) why = fmt(SteamTexts.NO_SPACE_WHY, size(record.required), size(record.available));
             else if (record.code == SteamDownload.Record.SIGNED_OUT) why = t(SteamTexts.SIGN_IN_TO_GO_ON);
-            else if (record.code == SteamDownload.Record.NOT_OWNED) why = notOwner(d);
+            else if (record.code == SteamDownload.Record.NOT_OWNED) why = notOwner(d, record.adding());
             else if (record.code == SteamDownload.Record.REPLACES) why = t(SteamTexts.FOLDER_FILLED);
-            else if (version) why = t(SteamTexts.OTHER_VERSION_CARD);   /* folder and ZIP come back with Cancel */
-            else why = failure(record.failure());
+            else if (version) why = t(record.adding() ? SteamTexts.VOICES_VERSION : SteamTexts.OTHER_VERSION_CARD);   /* folder and ZIP come back with Cancel */
+            else why = failure(record.failure(), record.adding());
             box.addView(ui.label(why, 13, version || record.code == SteamDownload.Record.REPLACES ? Ui.WARNING : ui.error));
             if (version) button = SteamTexts.GET_ANYWAY;
             if (record.code == SteamDownload.Record.SIGNED_OUT || record.code == SteamDownload.Record.NOT_OWNED) {
@@ -343,7 +494,7 @@ final class SteamDownloadCard {
         SteamDownload.Stage stage = job.stage();
         shownTitle = SteamDownload.title(stage);
         shownEnding = job.cancelled;
-        box.addView(ui.label(job.target.getPath(), 12, ui.muted));
+        box.addView(ui.label(job.game().getPath(), 12, ui.muted));
         box.addView(ui.label(job.deleting() ? Texts.t(launcher, Texts.JOB_CLEAN) : t(shownTitle), 15, ui.text));
         bar = ui.progress();
         box.addView(bar, barPlace());
@@ -406,26 +557,39 @@ final class SteamDownloadCard {
 
     /* ------------------------------------------------------- going on, ending */
 
-    private Spec.Part find(SteamDownload.Record record, Spec.Distribution d) {
-        for (Spec.Part p : d.parts) if (record.part.equals(SteamDownload.name(d, p))) return p;
+    /** What the record is about, when this edition has it; voices that have come already are not asked for again. */
+    private SteamDownload.Goal find(SteamDownload.Record record, Spec.Distribution d) {
+        for (Spec.Part p : d.parts) {
+            SteamVoices voices = voices(d, p);
+            boolean adding = record.adding();
+            if (!record.part.equals(SteamDownload.name(d, p, adding)) || adding && voices == null) continue;
+            List<SteamVoices.Pack> packs = voices == null ? Collections.emptyList() : voices.pick(record.voices);
+            List<SteamVoices.Pack> unwanted = Collections.emptyList();
+            if (adding) {
+                packs.removeAll(voices.there(record.game()));
+                unwanted = voices.pick(record.unwanted);
+            }
+            return new SteamDownload.Goal(d, p, packs, adding, unwanted);
+        }
         return null;
     }
 
     private void goOn(SteamDownload.Record record, Spec.Distribution d) {
-        Spec.Part p = find(record, d);
-        if (!launcher.idle() || p == null || !launcher.filesAllowed()) return;
-        if (inPlace(record, d, p)) return;
+        SteamDownload.Goal goal = find(record, d);
+        if (!launcher.idle() || goal == null || !launcher.filesAllowed()) return;
+        if (inPlace(record, goal)) return;
         /* With the warning on the card, going on is the player's yes. */
         String replace = record.code == SteamDownload.Record.REPLACES ? SteamDownload.content(record.target) : record.replace;
         String version = record.code == SteamDownload.Record.OTHER_VERSION ? record.detail : record.version;
-        if (SteamDownload.wifi(launcher) || record.total <= 0) start(d, p, record.target, null, false, replace, version, null);
-        else mobile(Math.max(record.toFetch, LIST_BYTES), yes -> start(d, p, record.target, null, yes, replace, version, null), () -> { });
+        if (SteamDownload.wifi(launcher) || record.total <= 0) start(goal, record.target, null, false, replace, version, null);
+        else mobile(Math.max(record.toFetch, LIST_BYTES), 
+            yes -> start(goal, record.target, null, yes, replace, version, null), () -> { });
     }
 
     /** The app ended when the files were in their place already: only the record is behind. */
-    private boolean inPlace(SteamDownload.Record record, Spec.Distribution d, Spec.Part p) {
-        if (Download.begun(record.target) || !Install.present(p, record.target)) return false;
-        SteamDownload.place(launcher, d, p, record.target);
+    private boolean inPlace(SteamDownload.Record record, SteamDownload.Goal goal) {
+        if (goal.adding ? !goal.voices.isEmpty() : Download.begun(record.target) || !Install.present(goal.part, record.target)) return false;
+        SteamDownload.place(launcher, goal, record.target);
         Download.discard(record.target);   /* its empty folder */
         launcher.refresh(Texts.PLAY, Texts.GAME_FILES, Texts.TEXTURES, Texts.SPACE);
         return true;
@@ -443,14 +607,24 @@ final class SteamDownloadCard {
                 handler.post(() -> { tidying = false; launcher.refresh(Texts.SPACE); });
             }, "steam-tidy").start();
         }
+        for (Spec.Distribution d : Spec.get(launcher).distributions) for (Spec.Part p : d.parts) {   /* the app ended while voices were deleted */
+            File game = voices(d, p) == null ? null : game(d, p);
+            if (game != null && SteamVoices.untidy(game)) new Thread(() -> SteamVoices.tidy(game), "steam-tidy").start();
+        }
+        if (record.open() && record.adding()) {   /* voices that this version of the port does not know: no card could end it */
+            boolean known = false;
+            for (Spec.Distribution d : Spec.get(launcher).distributions) known |= find(record, d) != null;
+            if (!known) { delete(record); return; }
+        }
         boolean running = record.mode == SteamDownload.Record.Mode.RUNNING;
         if (!running && record.mode != SteamDownload.Record.Mode.PAUSED) return;
         for (Spec.Distribution d : Spec.get(launcher).distributions) {
-            Spec.Part p = find(record, d);
-            if (p == null) continue;
-            if (inPlace(record, d, p) || !running) return;
-            if (depots(d, p).isEmpty()) return;
-            else if (Storage.own(launcher, record.target) || Storage.allFiles(launcher)) start(d, p, record.target, null, false, record.replace, record.version, null);
+            SteamDownload.Goal goal = find(record, d);
+            if (goal == null) continue;
+            if (inPlace(record, goal) || !running) return;
+            if (goal.depots(steam).isEmpty()) return;
+            else if (Storage.own(launcher, record.target) || Storage.allFiles(launcher))
+                start(goal, record.target, null, false, record.replace, record.version, null);
             return;
         }
     }

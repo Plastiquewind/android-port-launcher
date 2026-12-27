@@ -33,6 +33,8 @@ abstract class ExtraCard {
     boolean filesInstead(LinearLayout card, Spec.Distribution d) { return false; }
     /** A way to get the parts that are missing: a row of its own above the launcher's buttons and a line below them, or null. */
     View[] filesOffer(Spec.Distribution d, List<Spec.Part> missing, boolean idle) { return null; }
+    /** What else can be done with the files of a game that is there: a row below the launcher's buttons, or null. */
+    View filesMore(Spec.Distribution d, boolean idle) { return null; }
     /** Several times a second while a job with a card of its own runs. */
     void tick() { }
     /** The launcher is in front, has looked at the files and does nothing else. */

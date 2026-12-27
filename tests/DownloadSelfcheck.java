@@ -152,7 +152,7 @@ final class DownloadSelfcheck {
         x.getResponseBody().close();
     }
 
-    private static final class Quick extends Download {
+    private static class Quick extends Download {
         volatile long free = Long.MAX_VALUE, room = Long.MAX_VALUE;
         volatile int tearList = -1;     /* the append to the list that breaks off in a number */
         Quick(File target, List<Item> items, List<String> servers, Network network) throws Failure {
@@ -234,6 +234,8 @@ final class DownloadSelfcheck {
         changed();
         refused();
         chosen();
+        voices();
+        added();
         servers();
         return new int[] {checks, failures};
     }
@@ -579,20 +581,31 @@ final class DownloadSelfcheck {
         SteamDepot.choose(plan, Arrays.asList(
             manifest(file("Game\\Data", 0, EDepotFileFlag.Directory), file("Game\\Data\\main.pak", 25), file("Game\\Data\\Maps\\one.map", 10),
                 file("Game\\Bin\\game.exe", 50), file("readme.txt", 5), file("Game\\Data\\link", 0, EDepotFileFlag.Symlink)),
-            manifest(file("game\\DATA\\maps\\Two.map", 3), file("Game\\data\\MAIN.pak", 12))), keys, part());
+            manifest(file("game\\DATA\\maps\\Two.map", 3), file("Game\\data\\MAIN.pak", 12))), keys, Arrays.asList(null, null), part(), false);
         Map<String, Download.Item> items = new HashMap<>();
         for (Download.Item i : plan.items) items.put(i.path, i);
         check(items.keySet().equals(new java.util.HashSet<>(Arrays.asList("Data/main.pak", "Data/Maps/one.map", "Data/Maps/Two.map"))),
             "only what the part needs, from its folder, each folder spelled one way: " + items.keySet());
         check(items.get("Data/main.pak").size == 12 && items.get("Data/main.pak").pieces.get(0).depot.id == 2
             && items.get("Data/Maps/one.map").pieces.get(0).depot.id == 1, "a later depot's file wins, with its own key");
+        SteamDepot.Plan named = new SteamDepot.Plan();
+        SteamDepot.choose(named, Collections.singletonList(manifest(file("Data\\Maps\\one.map", 10), file("data\\main.pak", 5), file("DATA\\x", 5))),
+            keys.subList(0, 1), Collections.singletonList(null), part(), false);
+        SteamDepot.Plan less = new SteamDepot.Plan();
+        Spec.Part few = part();
+        few.needed.clear();
+        few.needed.addAll(Arrays.asList(new Glob("Data/main.pak"), new Glob("Data/Maps/Two.map")));
+        few.required.remove("Data/Maps/");
+        SteamDepot.choose(less, Collections.singletonList(manifest(file("Data\\Maps\\one.map", 10), file("data\\main.pak", 5))),
+            keys.subList(0, 1), Collections.singletonList(null), few, false);
+        check(paths(named).contains("Data/main.pak") && paths(less).equals("[Data/main.pak]"), "a folder's spelling does not depend on the choice: " + paths(less));
         check(items.get("Data/main.pak").pieces.get(1).offset == 10 && plan.size == 25 && plan.packed == 28, "pieces in order, sizes of what is chosen");
         new Quick(target(), plan.items, Collections.singletonList("http://127.0.0.1:1"), () -> true);
         DepotManifest[] wrong = {manifest(file("Data\\main.pak", 5)), manifest(file("..\\x", 5)),
             manifest(file("Data\\main.pak", 5), file("Data\\Maps", 0, EDepotFileFlag.Directory))};
         for (int i = 0; i < wrong.length; ++i) {
             int code = 0;
-            try { SteamDepot.choose(new SteamDepot.Plan(), Collections.singletonList(wrong[i]), keys, part()); }
+            try { SteamDepot.choose(new SteamDepot.Plan(), Collections.singletonList(wrong[i]), keys, Collections.singletonList(null), part(), false); }
             catch (Failure f) { code = f.code; }
             check(code == (i == 1 ? Failure.UNSAFE : Failure.NOT_FOUND), "a depot without the game, or with a path out of it, or with an empty folder: " + i);
         }
@@ -603,6 +616,137 @@ final class DownloadSelfcheck {
         check(SteamDepot.tested(null).isEmpty() && SteamDepot.untested(Collections.emptyMap(), steam).isEmpty(), "no tested version, no warning");
         check(SteamDepot.untested(Collections.singletonMap(481, "9578530142956710099"), steam).isEmpty(), "the tested version, the other depot not compared");
         check("481:9578530142956710099,482:5".equals(SteamDepot.untested(Collections.singletonMap(482, "4"), steam)), "one depot has another version");
+    }
+
+    private static SteamVoices choice() {
+        SteamVoices v = new SteamVoices("English", "", "language");
+        v.packs.add(new SteamVoices.Pack("FR", "French", "Data/Voices/French(France)/", 10, 3));
+        v.packs.add(new SteamVoices.Pack("ES", "Spanish", "Data/Voices/Spanish(Mexico)/", 10, 4));
+        return v;
+    }
+
+    /** Which files the chosen voices bring. */
+    private static void voices() throws Exception {
+        SteamVoices v = choice();
+        check(SteamVoices.ids(v.pick(Arrays.asList("ES", "XX", "FR"))).toString().equals("[FR, ES]"), "packs in their own order, unknown ones left out");
+        check(SteamVoices.depots(Arrays.asList(1, 2), v.packs).toString()
+            .equals("{1=null, 2=null, 3=[Data/Voices/French(France)/], 4=[Data/Voices/Spanish(Mexico)/]}"), "all of the game's depots, only a folder of the others");
+        List<Download.Depot> keys = Arrays.asList(new Download.Depot(1, new byte[32]), new Download.Depot(4, new byte[32]));
+        DepotManifest base = manifest(file("Game\\Data\\main.pak", 25), file("Game\\Data\\Maps\\one.map", 10)),
+            spanish = manifest(file("Game\\DATA\\Voices\\Spanish(Mexico)\\a.bnk", 7), file("Game\\DATA\\Voices\\Spanish(Spain)\\a.bnk", 8),
+                file("Game\\Online\\a.bnk", 9), file("Game\\Data\\main.pak", 3));
+        List<String> only = Collections.singletonList("Data/Voices/Spanish(Mexico)/");
+        SteamDepot.Plan whole = new SteamDepot.Plan(), alone = new SteamDepot.Plan();
+        SteamDepot.choose(whole, Arrays.asList(base, spanish), keys, Arrays.asList(null, only), part(), false);
+        check(paths(whole).equals("[Data/Maps/one.map, Data/Voices/Spanish(Mexico)/a.bnk, Data/main.pak]") && whole.size == 42,
+            "the game with one pack, nothing else of its depot: " + paths(whole));
+        SteamDepot.choose(alone, Collections.singletonList(spanish), keys.subList(1, 2), Collections.singletonList(only), part(), true);
+        check(paths(alone).equals("[DATA/Voices/Spanish(Mexico)/a.bnk]") && alone.size == 7 && alone.items.get(0).pieces.get(0).depot.id == 4,
+            "only the pack, for a game that is there: " + paths(alone));
+        for (boolean adding : new boolean[] {false, true}) {
+            int code = 0;
+            try {
+                SteamDepot.choose(new SteamDepot.Plan(), adding ? Collections.singletonList(base) : Arrays.asList(base, base), keys,
+                    adding ? Collections.singletonList(only) : Arrays.asList(null, only), part(), adding);
+            } catch (Failure f) { code = f.code; }
+            check(code == Failure.NOT_FOUND, "a depot without the pack is refused, adding " + adding);
+        }
+    }
+
+    private static String paths(SteamDepot.Plan plan) {
+        java.util.TreeSet<String> paths = new java.util.TreeSet<>();
+        for (Download.Item i : plan.items) paths.add(i.path);
+        return paths.toString();
+    }
+
+    private static String tree(File folder) throws IOException {
+        java.util.TreeSet<String> all = new java.util.TreeSet<>();
+        try (java.util.stream.Stream<java.nio.file.Path> files = Files.walk(folder.toPath())) {
+            for (Object p : files.toArray()) {
+                File f = ((java.nio.file.Path) p).toFile();
+                if (f.isFile()) all.add(folder.toPath().relativize(f.toPath()).toString().replace('\\', '/') + ":" + Download.hex(Download.sha().digest(Files.readAllBytes(f.toPath()))));
+            }
+        }
+        return all.toString();
+    }
+
+    private static void write(File game, String path, String text) throws IOException {
+        File file = new File(game, path);
+        file.getParentFile().mkdirs();
+        Files.write(file.toPath(), text.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** Packs that join a game which is there, and leave it. */
+    private static void added() throws Exception {
+        SteamVoices v = choice();
+        Game g = new Game();
+        Random random = new Random(9);
+        g.add("Data/Voices/French(France)/a.bnk", bytes(random, 5500), 1000, g.depot);
+        g.add("Data/Voices/French(France)/b.wad", bytes(random, 60_123), 1000, g.depot);
+        g.add("Data/Voices/Spanish(Mexico)/a.bnk", bytes(random, 7700), 1000, g.other);
+        File game = target();
+        /* The player's folder spells a name in another way. */
+        write(game, "DATA/main.pak", "the game");
+        write(game, "DATA/voices/English/a.bnk", "English");
+        final String before = tree(game);
+        File beside = SteamVoices.target(game);
+        check(SteamVoices.game(beside).equals(game) && !beside.equals(game) && v.there(game).isEmpty(), "no pack is there");
+        final boolean[] dies = {true};
+        class Packs extends Quick {
+            Packs(FakeServer s, List<Download.Item> items) throws Failure { super(beside, items, Collections.singletonList(s.address()), () -> true); }
+            @Override void commit(File files, File target) throws IOException {
+                if (dies[0]) {   /* the app ends after the first of two */
+                    SteamVoices.place(files, game, v.packs.subList(0, 1));
+                    throw new Failure(Failure.IO, "ended");
+                }
+                SteamVoices.place(files, game, v.packs.subList(1, 2));
+            }
+        }
+        try (FakeServer s = new FakeServer(g)) {
+            Quick stopped = new Packs(s, g.items);
+            s.delayMs = 20;
+            int[] code = new int[1];
+            Thread t = start(stopped, code);
+            check(soon(() -> s.sent.get() > 5), "packs are on their way");
+            stopped.stop();
+            t.join();
+            s.delayMs = 0;
+            check(code[0] == Failure.CANCELLED && tree(game).equals(before) && Download.begun(beside), "a stop leaves the game as it was");
+            check(Download.occupied(beside, g.items) == Download.occupied(beside) && Download.occupied(beside, g.items.subList(2, 3)) <= 7700,
+                "what is there of one choice is not of use for another");
+            check(run(new Packs(s, g.items)) == Failure.IO && SteamVoices.ids(v.there(game)).toString().equals("[FR]"), "one pack is whole, the other is not there");
+            dies[0] = false;
+            int asked = s.asked.get();
+            check(run(new Packs(s, g.items.subList(2, 3))) == 0 && s.asked.get() == asked, "the other follows without fetching it again");
+        }
+        check(SteamVoices.ids(v.there(game)).toString().equals("[FR, ES]") && !Download.begun(beside) && !beside.exists(), "both are there, nothing is left beside the game");
+        for (Map.Entry<String, byte[]> f : g.files.entrySet())
+            check(Arrays.equals(Files.readAllBytes(Install.child(game, f.getKey()).toPath()), f.getValue()), "right: " + f.getKey());
+        check(new File(game, "DATA/voices").list().length == 3 && game.list().length == 1, "in the folders the game has, whatever their spelling");
+        check(SteamVoices.size(game, v.packs) == g.size && SteamVoices.size(game, v.packs.subList(1, 2)) == 7700, "the size of packs");
+
+        /* A pack that came in another way meanwhile stays; an empty folder is no pack. */
+        File files = new File(game.getPath() + "-other");
+        write(files, "Data/Voices/French(France)/a.bnk", "other");
+        SteamVoices.place(files, game, v.packs.subList(0, 1));
+        check(new File(files, "Data/Voices/French(France)/a.bnk").isFile(), "a pack that is there is not replaced");
+        SteamVoices.remove(game, v.packs.subList(0, 1));
+        check(SteamVoices.ids(v.there(game)).toString().equals("[ES]") && !SteamVoices.untidy(game), "one pack is deleted, and nothing waits beside the game");
+        check(new File(game, "DATA/voices/French(France)").mkdir() && v.there(game).size() == 1, "an empty folder is no pack");
+        SteamVoices.place(files, game, v.packs.subList(0, 1));
+        check(v.there(game).size() == 2, "and makes way for one");
+        SteamVoices.remove(game, v.packs);
+        SteamVoices.remove(game, v.packs);
+        check(tree(game).equals(before), "without packs the game is as it was");
+
+        write(files, "Data/Voices/French(France)/a.bnk", "other");
+        int code = 0;
+        try { SteamVoices.place(files, new File(game.getPath() + "-gone"), v.packs.subList(0, 1)); } catch (Failure f) { code = f.code; }
+        check(code == Failure.READ_ONLY && !new File(game.getPath() + "-gone").exists(), "a game that is gone does not begin anew with a pack");
+        File old = new File(game.getPath() + ".voices.old/0");
+        check(old.mkdirs() && SteamVoices.untidy(game), "what an ended app left of deleted packs");
+        SteamVoices.tidy(game);
+        check(!SteamVoices.untidy(game) && tree(game).equals(before), "is tidied up");
     }
 
     private static Server server(String type, String host, Server.ConnectionProtocol protocol, int port, int... apps) {

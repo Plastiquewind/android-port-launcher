@@ -23,8 +23,12 @@ final class SteamTexts {
         MOBILE_WHY = 87, WAIT_FOR_WIFI = 88, USE_MOBILE = 89, STOP_ASK = 90, STOP_WHY = 91, DELETE_THEM = 92,
         STOP_KEEP = 93, KEEP_ON = 94, NOT_OWNER = 95, NOT_OWNER_WHY = 96, THIS_ACCOUNT = 97, SPACE_WHY = 98,
         GAME_READY = 99, TAP_TO_OPEN = 100, SIGN_IN_TO_GO_ON = 101, UNUSABLE = 102, GIVES_UP = 103, FOLDER_FILLED = 104,
-        OTHER_VERSION = 105, OTHER_VERSION_WHY = 106, GET_ANYWAY = 107, OTHER_VERSION_CARD = 108;
-    static final int LAST = OTHER_VERSION_CARD;
+        OTHER_VERSION = 105, OTHER_VERSION_WHY = 106, GET_ANYWAY = 107, OTHER_VERSION_CARD = 108,
+        /* voices */
+        VOICES = 109, WHICH_VOICES = 110, ALWAYS = 111, HERE = 112, HERE_SIZE = 113, GOES = 114, NEXT = 115, ROW_VOICES = 116,
+        ROW_GOES = 117, VOICES_ASK = 118, VOICES_WHY = 119, DELETE_VOICES = 120, DELETE_VOICES_WHY = 121, VOICES_READY = 122,
+        VOICES_VERSION = 123, VOICES_UNUSABLE = 124;
+    static final int LAST = VOICES_UNUSABLE;
 
     static final String[][] TEXTS = {
         {"Steam Cloud", "Steam Cloud", "Steam Cloud", "Steam Cloud"},
@@ -325,6 +329,32 @@ final class SteamTexts {
             "Этот порт проверялся на более ранней версии. Новая может не запуститься или работать с ошибками. Её всё равно можно скачать, или отмените загрузку и укажите папку или ZIP-архив с проверенной версией.",
             "Dieser Port wurde mit einer früheren Version getestet. Die neue startet vielleicht nicht oder hat Fehler. Du kannst sie trotzdem herunterladen oder abbrechen und einen Ordner oder ein ZIP-Archiv mit der getesteten Version verwenden.",
             "Ten port testowano z wcześniejszą wersją. Nowa może się nie uruchomić lub działać z błędami. Możesz ją mimo to pobrać albo anulować pobieranie i użyć folderu lub archiwum ZIP z przetestowaną wersją."},
+        {"Voices…", "Озвучка…", "Sprachausgabe…", "Głosy…"},
+        {"Which voices do you want?", "Какая озвучка нужна?", "Welche Sprachausgabe möchtest du?", "Które głosy chcesz mieć?"},
+        {"always included", "есть всегда", "immer dabei", "zawsze w grze"},
+        {"on this device", "на устройстве", "auf diesem Gerät", "na urządzeniu"},
+        {"on this device, %s", "на устройстве, %s", "auf diesem Gerät, %s", "na urządzeniu, %s"},
+        {"will be deleted", "будет удалена", "wird gelöscht", "do usunięcia"},
+        {"Next", "Далее", "Weiter", "Dalej"},
+        {"Voices", "Озвучка", "Sprachausgabe", "Głosy"},
+        {"Deleted first", "Сначала удалится", "Vorher gelöscht", "Najpierw usunięte"},
+        {"Download voices from Steam?", "Скачать озвучку из Steam?", "Sprachausgabe von Steam herunterladen?", "Pobrać głosy ze Steam?"},
+        {"They are added to the game. Its other files stay as they are.",
+            "Озвучка добавится к игре. Остальные файлы игры не изменятся.",
+            "Sie wird dem Spiel hinzugefügt. Die anderen Dateien des Spiels bleiben, wie sie sind.",
+            "Głosy zostaną dodane do gry. Pozostałe pliki gry się nie zmienią."},
+        {"Delete these voices?", "Удалить эту озвучку?", "Diese Sprachausgabe löschen?", "Usunąć te głosy?"},
+        {"%1$s, %2$s. Where they are missing, the game speaks %3$s.\n\nYou can download them again if your Steam account owns the game.",
+            "%1$s, %2$s. Там, где озвучки нет, звучит: %3$s.\n\nУдалённую можно скачать снова, если игра есть на вашем аккаунте Steam.",
+            "%1$s, %2$s. Wo sie fehlt, ist %3$s zu hören.\n\nDu kannst sie erneut herunterladen, wenn dein Steam-Konto das Spiel besitzt.",
+            "%1$s, %2$s. Tam, gdzie ich brakuje, usłyszysz: %3$s.\n\nMożesz pobrać je ponownie, jeśli twoje konto Steam ma tę grę."},
+        {"The voices are ready", "Озвучка готова", "Die Sprachausgabe ist bereit", "Głosy są gotowe"},
+        {"This port was tested with an earlier one. Its voices may not fit the game on this device. You can download them anyway.",
+            "Этот порт проверялся на более ранней версии. Озвучка новой может не подойти к игре на устройстве. Её всё равно можно скачать.",
+            "Dieser Port wurde mit einer früheren Version getestet. Die neue Sprachausgabe passt vielleicht nicht zum Spiel auf diesem Gerät. Du kannst sie trotzdem herunterladen.",
+            "Ten port testowano z wcześniejszą wersją. Nowe głosy mogą nie pasować do gry na tym urządzeniu. Możesz je mimo to pobrać."},
+        {"Steam's files of these voices cannot be used (%s).", "Файлы этой озвучки в Steam не подходят (%s).",
+            "Die Dateien dieser Sprachausgabe bei Steam sind nicht verwendbar (%s).", "Plików tych głosów ze Steam nie można użyć (%s)."},
     };
 
     private SteamTexts() { }

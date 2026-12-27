@@ -989,6 +989,8 @@ public final class LauncherActivity extends Activity {
         if (offer != null) card.addView(offer[0]);
         card.addView(ui.buttons(folder, archive));
         if (offer != null) card.addView(offer[1]);
+        View more = steam == null || !lacking.isEmpty() ? null : steam.filesMore(selected, idle);
+        if (more != null) card.addView(more);
         Ui.enable(folder, idle);
         Ui.enable(archive, idle);
         int picker = Pickers.state(this);
