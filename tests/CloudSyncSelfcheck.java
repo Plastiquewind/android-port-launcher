@@ -117,6 +117,7 @@ final class CloudSyncSelfcheck {
         otherFolder();
         lostAndReplaced();
         progress();
+        addOn();
         return new int[] {checks, failures};
     }
 
@@ -385,13 +386,14 @@ final class CloudSyncSelfcheck {
     private static final class InGame {
         final File base = new File(root, "ingame" + ++number), state = new File(base, "state");
         File game = new File(base, "game");
+        List<String> patterns = Arrays.asList("Saves/*.sav", "Bin/Slots.ini");
         long now = System.currentTimeMillis();
 
         InGame() throws IOException {
             state.mkdirs();
             save("Bin/Game.ini", "settings", T);
         }
-        CloudSync sync() { return new CloudSync(SaveFiles.inGame(game, new File(base, "copies"), PC, Arrays.asList("Saves/*.sav", "Bin/Slots.ini")), state, "sync"); }
+        CloudSync sync() { return new CloudSync(SaveFiles.inGame(game, new File(base, "copies"), PC, patterns), state, "sync"); }
         void save(String path, String text, long time) throws IOException {
             File file = new File(game, path);
             file.getParentFile().mkdirs();
@@ -607,6 +609,47 @@ final class CloudSyncSelfcheck {
         check(cloud.fetching.total() == 5 && cloud.fetching.done() == 5, "the copy of a save that loses counts too");
         cloud.fetching.add(100);
         check(cloud.fetching.done() == 5, "never more than all of it");
+    }
+
+    /** An add-on with saves of its own, in a folder of the game that may not be there. */
+    private static void addOn() throws Exception {
+        List<String> both = Arrays.asList("Saves/*.sav", "Bin/Slots.ini", "The Island/Saves/*.sav", "The Island/Bin/Slots.ini");
+        FakeCloud cloud = new FakeCloud();
+        InGame a = new InGame();
+        a.patterns = both;
+        a.save("Saves/Slot1.sav", "game", T);
+        a.save("Bin/Slots.ini", "1", T);
+        a.full(cloud);
+        a.save("The Island/Saves/Slot1.sav", "island", T);
+        a.save("The Island/Bin/Slots.ini", "i1", T);
+        a.save("The Island/Bin/Game.ini", "settings", T);
+        a.full(cloud);
+        check(cloud.files.size() == 4 && "game".equals(cloud.text(PC + "Saves/Slot1.sav")) && "island".equals(cloud.text(PC + "The Island/Saves/Slot1.sav")),
+            "saves of one name in two folders stay apart");
+
+        InGame b = new InGame();
+        b.patterns = both;
+        b.full(cloud);
+        check("island".equals(b.read("The Island/Saves/Slot1.sav")) && "game".equals(b.read("Saves/Slot1.sav")), "they come to a device without the add-on");
+
+        for (String path : new String[] {"Saves/Slot1.sav", "The Island/Saves/Slot1.sav"}) {
+            cloud.put(PC + path, "cloud", T + 1);
+            a.save(path, "device", T + 2);
+        }
+        CloudSync.Result r = a.full(cloud);
+        check(r.outcome == CloudSync.Outcome.CONFLICT && r.device.names.toString().equals("[Slot1.sav, Slot1.sav (The Island)]")
+            && r.steam.names.equals(r.device.names), "the question tells them apart: " + r.device.names + r.steam.names);
+        a.choose(cloud, CloudSync.Choice.DEVICE);
+
+        /* The add-on is deleted between two plays, once with its saves left and once without them. */
+        a.play();
+        new File(a.game, "The Island/Bin/Game.ini").delete();
+        a.full(cloud);
+        check(cloud.files.size() == 4, "nothing goes from the cloud while the saves stay");
+        a.play();
+        for (String path : new String[] {"Saves/Slot1.sav", "Bin/Slots.ini", "Saves", "Bin", ""}) new File(a.game, "The Island/" + path).delete();
+        a.full(cloud);
+        check(cloud.files.size() == 4 && "device".equals(a.read("The Island/Saves/Slot1.sav")), "nor when they go with it");
     }
 
     private CloudSyncSelfcheck() { }

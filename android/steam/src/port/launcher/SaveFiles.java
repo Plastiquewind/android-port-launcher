@@ -166,8 +166,12 @@ abstract class SaveFiles {
         }
 
         @Override String title(String key, String cloudName) throws IOException {
-            File there = cloudName == null ? local().get(key) : null;
-            return there != null ? there.getName() : cloudName != null ? name(path(cloudName)) : key;
+            String path = cloudName == null ? null : path(cloudName);
+            if (path == null) for (String one : found().keySet()) if (keyOf(one).equals(key)) path = one;
+            if (path == null) return key;
+            /* An add-on in a folder of its own often has saves of the same names as the game. */
+            String[] folders = path.split("/");
+            return folders.length > 2 ? name(path) + " (" + folders[0] + ")" : name(path);
         }
 
         @Override boolean deletable(String key, Set<String> here) {
