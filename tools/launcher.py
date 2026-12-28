@@ -180,6 +180,18 @@ def validate(spec):
             if saves is False:   # no Steam Cloud: the account is only for the download
                 saves = "none"
                 need(steam.get("depots"), "app.steam.saves is false and nothing can be downloaded: the card would be of no use")
+            if isinstance(saves, dict):   # files in the game's folder that Steam keeps in step on the PC by itself
+                need(set(saves) == {"part", "prefix", "files"}, "app.steam.saves as an object needs part, prefix and files, and nothing else")
+                need([name for d in spec.get("distributions", []) for p in d.get("parts", [])
+                      for name in (p.get("id"), f"{d.get('id')}/{p.get('id')}")].count(saves.get("part")) == 1,
+                     "app.steam.saves.part must be the id of exactly one part, or distribution/part")
+                need(isinstance(saves.get("prefix"), str) and re.fullmatch(r"%\w+%", saves["prefix"]),
+                     'app.steam.saves.prefix must be the name Steam gives the game\'s folder, such as "%GameInstall%"')
+                files = saves.get("files")
+                need(isinstance(files, list) and files and all(isinstance(name, str) and re.fullmatch(
+                    r"(?:[\w -][\w. -]*/)*[\w*? -][\w.*? -]*", name) and "**" not in name for name in files),
+                     "app.steam.saves.files must be paths in the part, with * and ? only in the file's name, such as Save/*.sav")
+                saves = "none"
             need(isinstance(saves, str) and re.fullmatch(r"[\w-][\w.-]*(/[\w-][\w.-]*)*", saves),
                  "app.steam.saves must be a folder in the app's own folder, such as userdata/SteamCloud")
             depots = steam.get("depots", {})

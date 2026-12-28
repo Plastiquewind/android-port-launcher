@@ -43,10 +43,9 @@ final class SteamAfterPlay {
         return steam == null ? new JSONObject() : steam;
     }
     static int app(JSONObject steam) { return steam.optInt("appId"); }
-    /** Whether the saves go to Steam Cloud: not with "saves": false, for a game whose saves Steam keeps in another way. */
+    /** Whether the saves go to Steam Cloud at all: not with "saves": false. */
     static boolean syncs(JSONObject steam) { return !Boolean.FALSE.equals(steam.opt("saves")); }
-    static String saves(JSONObject steam) { return steam.optString("saves", "userdata/SteamCloud"); }
-    private static CloudSync record(Context context) { return SteamSync.record(context, saves(settings(context))); }
+    private static CloudSync record(Context context) { return SteamSync.record(context, settings(context)); }
 
     private static boolean signedIn(Context context) {
         SteamAccount.Status status = new SteamAccount(context).status();
@@ -62,7 +61,7 @@ final class SteamAfterPlay {
         };
         /* Also for a start without the launcher: this play counts, and what the notifications said is old. */
         clear(context);
-        record(context).starting(System.currentTimeMillis());
+        if (SteamSync.ready(context, settings(context))) record(context).starting(System.currentTimeMillis());
         context.bindService(new Intent(context, Watch.class), connection, Context.BIND_AUTO_CREATE | Context.BIND_NOT_FOREGROUND);
     }
 
@@ -125,7 +124,7 @@ final class SteamAfterPlay {
 
         @Override public boolean onStartJob(JobParameters job) {
             CloudSync record = record(this);
-            boolean unsent = signedIn(this) && record.status().unsent;
+            boolean unsent = signedIn(this) && SteamSync.ready(this, settings(this)) && record.status().unsent;
             if (job.getJobId() == OFFLINE) {
                 if (unsent && !LauncherActivity.visible && !SteamSync.gameRuns(this) && !online(this)) notSent(this);
                 return false;
@@ -145,7 +144,7 @@ final class SteamAfterPlay {
             }
             owner = job.getJobId();
             JSONObject steam = settings(this);
-            run = SteamSync.background(this, app(steam), saves(steam), again -> jobFinished(job, again));
+            run = SteamSync.background(this, app(steam), steam, again -> jobFinished(job, again));
             return true;
         }
 

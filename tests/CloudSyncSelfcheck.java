@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -24,8 +25,9 @@ final class CloudSyncSelfcheck {
         final Map<String, byte[]> files = new TreeMap<>();
         final Map<String, Long> times = new TreeMap<>();
         int sends, failAfterSent = -1;
+        CloudSync.Fetching fetching = new CloudSync.Fetching();
         boolean failDownload, wrongDownload;
-        Runnable afterList;
+        Runnable afterList, duringSend;
 
         void put(String name, String text, long time) {
             files.put(name, text.getBytes(StandardCharsets.UTF_8));
@@ -42,12 +44,15 @@ final class CloudSyncSelfcheck {
             if (then != null) then.run();
             return list;
         }
+        @Override public void fetching(long total) { fetching.begin(total); }
         @Override public void download(CloudSync.Entry entry, File to) throws IOException {
             if (failDownload) throw new IOException("connection lost");
+            fetching.add(entry.size);
             Files.write(to.toPath(), wrongDownload ? new byte[] {1} : files.get(entry.name));
         }
         @Override public void send(Map<String, File> up, List<String> deleted, CloudSync.Sent sent) throws IOException {
             ++sends;
+            if (duringSend != null) duringSend.run();
             int n = 0;
             for (Map.Entry<String, File> f : up.entrySet()) {
                 if (n++ == failAfterSent) throw new IOException("connection lost");
@@ -61,7 +66,7 @@ final class CloudSyncSelfcheck {
 
     private static final class Device {
         final File base = new File(root, "device" + ++number), saves = new File(base, "saves"), state = new File(base, "state");
-        final CloudSync sync = new CloudSync(saves, state, "sync");
+        final CloudSync sync = new CloudSync(SaveFiles.flat(saves), state, "sync");
         String account = "1";
         long now = System.currentTimeMillis();
         CloudSync.Gate gate = CloudSync.Step::run;
@@ -108,6 +113,10 @@ final class CloudSyncSelfcheck {
         choiceAndNames();
         accounts();
         faults();
+        inGame();
+        otherFolder();
+        lostAndReplaced();
+        progress();
         return new int[] {checks, failures};
     }
 
@@ -368,6 +377,236 @@ final class CloudSyncSelfcheck {
         int sends = cloud.sends;
         check(a.fails(cloud) && cloud.sends == sends, "a cloud that changes meanwhile is not overwritten");
         check(a.full(cloud).outcome == CloudSync.Outcome.CONFLICT, "but asked about");
+    }
+
+    private static final String PC = "%GameInstall%";
+
+    /** Saves in the game's own folder, as Steam keeps them in step on the PC by itself. */
+    private static final class InGame {
+        final File base = new File(root, "ingame" + ++number), state = new File(base, "state");
+        File game = new File(base, "game");
+        long now = System.currentTimeMillis();
+
+        InGame() throws IOException {
+            state.mkdirs();
+            save("Bin/Game.ini", "settings", T);
+        }
+        CloudSync sync() { return new CloudSync(SaveFiles.inGame(game, new File(base, "copies"), PC, Arrays.asList("Saves/*.sav", "Bin/Slots.ini")), state, "sync"); }
+        void save(String path, String text, long time) throws IOException {
+            File file = new File(game, path);
+            file.getParentFile().mkdirs();
+            Files.write(file.toPath(), text.getBytes(StandardCharsets.UTF_8));
+            file.setLastModified(time);
+        }
+        String read(String path) throws IOException { return text(new File(game, path)); }
+        CloudSync.Result full(FakeCloud cloud) throws Exception { return choose(cloud, null); }
+        CloudSync.Result choose(FakeCloud cloud, CloudSync.Choice c) throws Exception { return sync().run(cloud, CloudSync.Step::run, "1", "Name", true, c); }
+        void play() { sync().starting(now += 1000); }
+        /** The files of the newest copy. */
+        List<String> copy(String kind, String part) {
+            File[] all = new File(base, "copies" + kind).listFiles();
+            if (all == null) return new ArrayList<>();
+            Arrays.sort(all);
+            String[] names = new File(all[all.length - 1], part).list();
+            Arrays.sort(names);
+            return Arrays.asList(names);
+        }
+    }
+
+    private static void inGame() throws Exception {
+        FakeCloud cloud = new FakeCloud();
+        cloud.put(PC + "Saves/Slot1.sav", "one", T);
+        cloud.put(PC + "Saves/Slot2.sav", "two", T);
+        cloud.put(PC + "Bin/Slots.ini", "1,2", T);
+        cloud.put("%LinuxHome%.game/Saves/Slot1.sav", "another system's", T);
+        cloud.put(PC + "Saves/notes.txt", "no save", T);
+        cloud.put(PC + "Saves/deep/Slot3.sav", "too deep", T);
+        cloud.put(PC + "../Slot9.sav", "outside", T);
+        cloud.put(PC + "Saves/..sav", "hidden", T);
+        cloud.put("Slot4.sav", "of Remote Storage", T);
+        int others = 6;
+        InGame a = new InGame();
+        check(a.full(cloud).outcome == CloudSync.Outcome.SAME && cloud.sends == 0, "saves that only the cloud has are fetched");
+        check("one".equals(a.read("Saves/Slot1.sav")) && "two".equals(a.read("Saves/Slot2.sav")) && "1,2".equals(a.read("Bin/Slots.ini")), "each into its folder");
+        check(new File(a.game, "Saves/Slot1.sav").lastModified() == T && new File(a.game, "Saves").list().length == 2
+            && new File(a.game, "Bin").list().length == 2 && a.game.list().length == 3 && new File(a.game, "SteamCloud.id").isFile() && "settings".equals(a.read("Bin/Game.ini")), "and nothing else");
+        a.play();
+        a.save("Saves/Slot3.sav", "three", T);
+        a.save("Saves/Slot1.sav", "one more", T);
+        a.save("Saves/Slot5.sav.tmp-1", "half", T);
+        a.save("Bin/Slots.ini", "1,2,3", T);
+        a.save("Bin/Game.ini", "other settings", T);
+        check(a.sync().changed() && a.sync().status().unsent, "the game saved");
+        a.full(cloud);
+        check("three".equals(cloud.text(PC + "Saves/Slot3.sav")) && "one more".equals(cloud.text(PC + "Saves/Slot1.sav")) && "1,2,3".equals(cloud.text(PC + "Bin/Slots.ini"))
+            && cloud.files.size() == 4 + others, "only saves are sent, under the names of the PC");
+        a.play();
+        new File(a.game, "Saves/Slot2.sav").delete();
+        a.full(cloud);
+        check(cloud.text(PC + "Saves/Slot2.sav") == null && a.copy(CloudSync.KEPT, "steam").toString().equals("[saves+slot2.sav]"), "one the game deleted goes, with a copy");
+        cloud.put(PC + "Saves/Slot1.sav", "from the pc", T);
+        a.full(cloud);
+        check("from the pc".equals(a.read("Saves/Slot1.sav")) && a.copy(CloudSync.BACKUP, "").toString().equals("[saves+slot1.sav]"), "what a download replaces is kept, not every save");
+
+        cloud.put(PC + "Bin/Slots.ini", "pc", T + 1);
+        a.save("Bin/Slots.ini", "phone", T + 2);
+        a.save("Saves/Slot3.sav", "phone's three", T + 3);
+        CloudSync.Result r = a.full(cloud);
+        check(r.outcome == CloudSync.Outcome.CONFLICT && r.device.names.toString().equals("[Slot3.sav, Slots.ini]") && r.steam.names.toString().equals("[Slots.ini]")
+            && r.device.time == T + 3, "the question names the files: " + r.device.names + r.steam.names);
+        a.choose(cloud, CloudSync.Choice.STEAM);
+        check("pc".equals(a.read("Bin/Slots.ini")) && "three".equals(a.read("Saves/Slot3.sav")), "the choice covers the list and the saves");
+
+        /* Another PC spells the names in another way; Windows does not care. */
+        cloud = new FakeCloud();
+        cloud.put(PC + "saves/SLOT1.SAV", "pc", T);
+        a = new InGame();
+        a.save("SAVES/Slot1.sav", "pc", T);
+        check(a.full(cloud).outcome == CloudSync.Outcome.SAME, "case does not count");
+        a.save("SAVES/Slot1.sav", "phone", T);
+        a.full(cloud);
+        check(cloud.files.size() == 1 && "phone".equals(cloud.text(PC + "saves/SLOT1.SAV")), "a file goes back under the name it has");
+        cloud.put(PC + "saves/SLOT1.SAV", "pc again", T);
+        cloud.put(PC + "saves\\Slot2.sav", "two", T);
+        a.full(cloud);
+        check(new File(a.game, "SAVES").list().length == 2 && "pc again".equals(a.read("SAVES/Slot1.sav")) && "two".equals(a.read("SAVES/Slot2.sav")), "and into the folder that is there");
+    }
+
+    /** The player chooses another folder for the game. */
+    private static void otherFolder() throws Exception {
+        FakeCloud cloud = new FakeCloud();
+        InGame a = new InGame();
+        a.save("Saves/Slot1.sav", "one", T);
+        a.save("Saves/Slot2.sav", "two", T);
+        a.full(cloud);
+        a.play();
+        a.game = new File(a.base, "second");
+        a.save("Saves/Slot1.sav", "one", T);
+        check(a.sync().changed(), "another folder's saves are something new");
+        check(a.full(cloud).outcome == CloudSync.Outcome.SAME && cloud.files.size() == 2 && "two".equals(a.read("Saves/Slot2.sav")),
+            "a save that the other folder does not have was not deleted by the game");
+        a.play();
+        a.game = new File(a.base, "third");
+        a.save("Saves/Slot1.sav", "older", T);
+        a.play();
+        int sends = cloud.sends;
+        check(a.full(cloud).outcome == CloudSync.Outcome.CONFLICT && cloud.sends == sends && "one".equals(cloud.text(PC + "Saves/Slot1.sav")),
+            "a different save in another folder is asked about, not sent over the cloud's");
+        a.choose(cloud, CloudSync.Choice.STEAM);
+        check("one".equals(a.read("Saves/Slot1.sav")) && "two".equals(a.read("Saves/Slot2.sav")) && a.full(cloud).outcome == CloudSync.Outcome.SAME, "and settled by the choice");
+    }
+
+    /** Saves that go away without the game having deleted them, and a game that is put into the same folder anew. */
+    private static void lostAndReplaced() throws Exception {
+        FakeCloud cloud = new FakeCloud();
+        InGame a = new InGame();
+        a.save("Saves/Slot1.sav", "new progress", T);
+        a.save("Saves/Slot2.sav", "two", T);
+        a.save("Bin/Slots.ini", "1,2", T);
+        a.full(cloud);
+        a.play();
+        new File(a.game, "Saves/Slot1.sav").delete();
+        new File(a.game, "Saves/Slot2.sav").delete();
+        new File(a.game, "Saves").delete();
+        check(!a.sync().changed(), "a lost folder is no work of the game");
+        a.full(cloud);
+        check(cloud.files.size() == 3 && "two".equals(a.read("Saves/Slot2.sav")), "its saves come back, though the list was still there");
+        a.play();
+        new File(a.game, "Bin/Slots.ini").delete();
+        a.full(cloud);
+        check("1,2".equals(a.read("Bin/Slots.ini")), "so does a list that is alone in its folder");
+
+        for (CloudSync.Choice choice : CloudSync.Choice.values()) {
+            a.play();
+            File old = new File(a.base, "old" + choice);
+            check(a.game.renameTo(old), "the import moves the old folder away");
+            a.save("Saves/Slot1.sav", "old progress", T - 1000);
+            int sends = cloud.sends;
+            check(a.full(cloud).outcome == CloudSync.Outcome.CONFLICT && cloud.sends == sends && "new progress".equals(cloud.text(PC + "Saves/Slot1.sav"))
+                && cloud.files.size() == 3, "an older save that comes with the game does not go over the cloud's");
+            if (choice == CloudSync.Choice.DEVICE) {
+                a.choose(cloud, choice);
+                check("old progress".equals(cloud.text(PC + "Saves/Slot1.sav")) && a.copy(CloudSync.KEPT, "steam").toString().equals("[saves+slot1.sav]"),
+                    "unless the player wants that, with a copy outside the game's folder");
+                a.save("Saves/Slot1.sav", "new progress", T);
+                a.full(cloud);
+            } else a.choose(cloud, choice);
+        }
+        a.play();
+        check(a.full(cloud).outcome == CloudSync.Outcome.SAME, "asked once");
+
+        /* A copy of the whole folder, mark included, comes back after more was played. */
+        File backup = new File(a.base, "backup");
+        for (String folder : new String[] {"Saves", "Bin"}) new File(backup, folder).mkdirs();
+        for (String path : new String[] {"SteamCloud.id", "Saves/Slot1.sav", "Saves/Slot2.sav", "Bin/Slots.ini"})
+            Files.copy(new File(a.game, path).toPath(), new File(backup, path).toPath());
+        a.play();
+        a.save("Saves/Slot1.sav", "played on", T);
+        a.full(cloud);
+        check("played on".equals(cloud.text(PC + "Saves/Slot1.sav")), "one folder, marked again and again, is one place");
+        check(a.game.renameTo(new File(a.base, "newer")) && backup.renameTo(a.game), "the copy goes back");
+        int before = cloud.sends;
+        check(a.full(cloud).outcome == CloudSync.Outcome.CONFLICT && cloud.sends == before && "played on".equals(cloud.text(PC + "Saves/Slot1.sav")),
+            "older saves of a copied folder do not go over the cloud's");
+        a.choose(cloud, CloudSync.Choice.STEAM);
+        check("played on".equals(a.read("Saves/Slot1.sav")), "and the newer ones can be had back");
+
+        /* The game starts while saves are on their way, from this folder or another one. */
+        for (boolean another : new boolean[] {false, true}) {
+            InGame b = new InGame();
+            FakeCloud slow = new FakeCloud();
+            b.save("Saves/Slot1.sav", "one", T);
+            b.full(slow);
+            b.save("Saves/Slot1.sav", "newer", T);
+            CloudSync sending = b.sync();
+            slow.duringSend = () -> {
+                try {
+                    if (another) { b.game = new File(b.base, "other"); b.save("Saves/Slot1.sav", "older", T); }
+                    b.play();
+                } catch (IOException e) { throw new IllegalStateException(e); }
+            };
+            /* The run was left when the game started: nothing passes its gate after that. */
+            boolean[] left = {false};
+            try {
+                sending.run(slow, step -> { if (left[0]) throw new IOException("left"); step.run(); left[0] = true; }, "1", "Name", true, null);
+                check(false, "a run that was left ends early");
+            } catch (IOException e) { check("left".equals(e.getMessage()), "left: " + e.getMessage()); }
+            slow.duringSend = null;
+            check("newer".equals(slow.text(PC + "Saves/Slot1.sav")), "what is on its way arrives");
+            if (!another) b.save("Saves/Slot1.sav", "newest", T);
+            check(b.full(slow).outcome == (another ? CloudSync.Outcome.CONFLICT : CloudSync.Outcome.SAME)
+                && (another ? "newer" : "newest").equals(slow.text(PC + "Saves/Slot1.sav")), "its record is not taken for the other folder's");
+        }
+
+        /* A port that changes its mind about where the saves are. */
+        Device flat = new Device();
+        flat.save("s0", "zero", T);
+        State.update(flat.state, "sync", values -> values.setProperty("place", "/somewhere|x"));
+        flat.full(cloud = new FakeCloud());
+        flat.save("s0", "one", T);
+        check(flat.full(cloud).outcome == CloudSync.Outcome.SAME && "one".equals(cloud.text("s0")), "the mark of another place goes");
+    }
+
+    /** What the window before the game shows, and how long it waits. */
+    private static void progress() throws Exception {
+        FakeCloud cloud = new FakeCloud();
+        cloud.put(PC + "Saves/Slot1.sav", "12345", T);
+        cloud.put(PC + "Saves/Slot2.sav", "123", T);
+        cloud.put(PC + "Saves/notes.txt", "not fetched", T);
+        InGame a = new InGame();
+        check(!cloud.fetching.advanced(), "nothing to wait for before a download");
+        a.full(cloud);
+        check(cloud.fetching.total() == 8 && cloud.fetching.done() == 8, "the size of what is fetched, and nothing else");
+        check(cloud.fetching.advanced() && !cloud.fetching.advanced(), "waiting goes on only while something arrives");
+        cloud.fetching = new CloudSync.Fetching();
+        a.full(cloud);
+        check(cloud.fetching.total() == 0, "no download, no numbers");
+        cloud.put(PC + "Saves/Slot1.sav", "cloud", T);
+        a.save("Saves/Slot1.sav", "device", T);
+        a.choose(cloud, CloudSync.Choice.DEVICE);
+        check(cloud.fetching.total() == 5 && cloud.fetching.done() == 5, "the copy of a save that loses counts too");
+        cloud.fetching.add(100);
+        check(cloud.fetching.done() == 5, "never more than all of it");
     }
 
     private CloudSyncSelfcheck() { }

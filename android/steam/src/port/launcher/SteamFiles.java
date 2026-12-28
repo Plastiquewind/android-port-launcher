@@ -30,28 +30,35 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
-/** The app's Remote Storage files of the logged-on account. It uses Steam's cloud service itself, not JavaSteam's
+/** The app's cloud files of the logged-on account: Remote Storage, and with folders those of the PC's folders (Auto-Cloud) too. It uses Steam's cloud service itself, not JavaSteam's
  *  SteamCloud: that one drops the result code, so a refused listing would look like an empty cloud. */
 final class SteamFiles implements CloudSync.Cloud {
-    private static final int OK = 200, ALL_PLATFORMS = -1, POST = 3, PUT = 4, TIMEOUT_MS = 15000;
+    private static final int OK = 200, ALL_PLATFORMS = -1, WINDOWS = 1, POST = 3, PUT = 4, TIMEOUT_MS = 15000;
     private static final long MAX_BYTES = 100L << 20;
 
     private final SteamSession session;
     private final Cloud service;
     private final int app;
+    private final boolean folders;
     private final String device;
     private long build;
+    /** What systems a file in a PC's folder is for, as Steam lists it: replacing it changes that for nobody. */
+    private final Map<String, Integer> platforms = new HashMap<>();
+    private final CloudSync.Fetching fetching;
     private volatile HttpURLConnection open;
     private volatile boolean stopped, sending;
 
-    SteamFiles(SteamSession session, int app, String device) {
+    SteamFiles(SteamSession session, int app, boolean folders, String device, CloudSync.Fetching fetching) {
         this.session = session;
+        this.fetching = fetching;
         this.app = app;
+        this.folders = folders;
         this.device = device;
         service = session.client().getHandler(SteamUnifiedMessages.class).createService(Cloud.class);
     }
@@ -86,11 +93,14 @@ final class SteamFiles implements CloudSync.Cloud {
             if (file.hasPathPrefixIndex() && file.getPathPrefixIndex() < answer.getPathPrefixesCount())
                 prefix = answer.getPathPrefixes(file.getPathPrefixIndex());
             /* Auto-Cloud: files of a folder of the PC ("%WinMyDocuments%..."), not of Remote Storage. */
-            if (prefix.startsWith("%")) continue;
+            if (prefix.startsWith("%") && !folders) continue;
+            if (folders && file.getPlatformsToSync() != 0) platforms.put(prefix + file.getFileName(), file.getPlatformsToSync());
             files.add(new CloudSync.Entry(prefix + file.getFileName(), hex(file.getShaFile()), file.getRawFileSize(), file.getTimeStamp() * 1000L));
         }
         return files;
     }
+
+    @Override public void fetching(long total) { fetching.begin(total); }
 
     @Override public void download(CloudSync.Entry entry, File to) throws IOException, InterruptedException {
         CCloud_ClientFileDownload_Response answer = call("send a file", service.clientFileDownload(
@@ -115,6 +125,7 @@ final class SteamFiles implements CloudSync.Cloud {
                 for (int n; (n = in.read(buffer)) > 0; ) {
                     if (stopped || (total += n) > entry.size) throw new IOException("a download was cut off");
                     out.write(buffer, 0, n);
+                    fetching.add(n);
                 }
                 out.getFD().sync();
             }
@@ -151,10 +162,12 @@ final class SteamFiles implements CloudSync.Cloud {
 
     private void upload(String name, File file, long batch) throws IOException, InterruptedException {
         byte[] data = Files.readAllBytes(file.toPath());
+        Integer listed = platforms.get(name);
+        int systems = listed != null ? listed : folders && name.startsWith("%") ? WINDOWS : ALL_PLATFORMS;
         ByteString sha = ByteString.copyFrom(bytes(CloudSync.sha(data)));
         CCloud_ClientBeginFileUpload_Response answer = call("take a file", service.clientBeginFileUpload(
             CCloud_ClientBeginFileUpload_Request.newBuilder().setAppid(app).setFileSize(data.length).setRawFileSize(data.length).setFileSha(sha)
-                .setTimeStamp(file.lastModified() / 1000L).setFilename(name).setPlatformsToSync(ALL_PLATFORMS).setCanEncrypt(false)
+                .setTimeStamp(file.lastModified() / 1000L).setFilename(name).setPlatformsToSync(systems).setCanEncrypt(false)
                 .setIsSharedFile(false).setUploadBatchId(batch).build())).build();
         boolean arrived = false;
         try {

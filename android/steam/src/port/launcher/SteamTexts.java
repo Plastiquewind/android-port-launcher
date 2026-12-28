@@ -33,8 +33,10 @@ final class SteamTexts {
         EXTRAS_WHY = 130, EXTRAS_DELETE = 131, EXTRAS_DELETE_WHY = 132, EXTRAS_SAVES_STAY = 133, EXTRAS_AGAIN = 134,
         EXTRAS_READY = 135, EXTRAS_VERSION = 136, EXTRAS_UNUSABLE = 137, NOT_HERE = 138, ASKING_LIBRARY = 139,
         STEAM = 140, STEAM_PITCH = 141, STEAM_NOT_OWNED = 142, STEAM_ENDED_WHY = 143, STEAM_SIGN_OUT_WHY = 144,
-        ONLY_BASE = 145;
-    static final int LAST = ONLY_BASE;
+        ONLY_BASE = 145,
+        /* saves of many megabytes, before the game starts */
+        FETCHING = 146;
+    static final int LAST = FETCHING;
 
     static final String[][] TEXTS = {
         {"Steam Cloud", "Steam Cloud", "Steam Cloud", "Steam Cloud"},
@@ -412,10 +414,20 @@ final class SteamTexts {
             "Die Anmeldung wird von diesem Gerät gelöscht. Das Spiel und deine Spielstände bleiben.",
             "Dane logowania zostaną usunięte z tego urządzenia. Gra i zapisy pozostaną."},
         {"only with the %s game", "только с игрой: %s", "nur mit dem Spiel in: %s", "tylko z grą: %s"},
+        {"Fetching saves from Steam Cloud… %1$s of %2$s",
+            "Загрузка сохранений из Steam Cloud… %1$s из %2$s",
+            "Spielstände werden aus der Steam Cloud geladen… %1$s von %2$s",
+            "Pobieranie zapisów ze Steam Cloud… %1$s z %2$s"},
     };
 
     private SteamTexts() { }
 
     static String t(Context context, int id) { return TEXTS[id][Texts.column(context)]; }
+    /** "Fetching saves… 23 of 68 MB": both numbers in the unit of the whole. */
+    static String fetching(Context context, long done, long total) {
+        String part = total < 100_000L || total >= 1_000_000_000L ? Texts.size(context, done)
+            : String.format(Locale.getDefault(), total >= 10_000_000L ? "%.0f" : "%.1f", done / 1e6);
+        return fmt(context, FETCHING, part, Texts.size(context, total));
+    }
     static String fmt(Context context, int id, Object... args) { return String.format(Locale.getDefault(), t(context, id), args); }
 }

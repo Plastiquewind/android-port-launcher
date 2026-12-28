@@ -270,6 +270,18 @@ def tool_checks(folder):
     launcher.validate(more({}, licences={}, saves="userdata/SteamCloud"))
     own = {"file": "Bin/Version.ini", "key": "Country", "values": {"GER": "DE"}}
     launcher.validate(more({"own": own}))
+    in_game = lambda **change: dict(spec, app=dict(spec["app"], steam={"appId": 480, "saves": dict(
+        {"part": depot_part, "prefix": "%GameInstall%", "files": ["Saves/*.sav", "Bin/Slots.ini"]}, **change)}))
+    launcher.validate(in_game())
+    for change, why in (({"part": "nothing"}, "saves in an unknown part"), ({"prefix": "GameInstall"}, "a folder of the PC without its signs"),
+                        ({"files": []}, "saves without a file"), ({"files": ["../*.sav"]}, "saves outside the part"), ({"files": ["*/a.sav"]}, "a wildcard for folders"),
+                        ({"files": ["Saves/**"]}, "saves of any depth"), ({"files": ["/Saves/a.sav"]}, "an absolute save"), ({"files": ["Saves/"]}, "a folder as a save"),
+                        ({"files": "Saves/*.sav"}, "saves that are no list"), ({"folder": "a"}, "an unknown setting of the saves")):
+        try:
+            launcher.validate(in_game(**change))
+            raise AssertionError(why + " must be refused")
+        except launcher.SpecError:
+            pass
     for wrong, why in ((more({}, voices=voices), "extras beside voices"), (more({"button": ""}), "extras without a button"),
                        (more({"size": 0}), "extras without the game's size"), (more({"own": dict(own, values={"GER": "island"})}), "an add-on as the game's language"),
                        (more({"own": dict(own, file="Bin/")}), "a folder that names the language"), (more({"own": {"file": "a"}}), "own without its key"), (more({}, licences={"480": [482]}), "the game as its own add-on"),
