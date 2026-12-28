@@ -19,7 +19,7 @@
 -keep class org.bouncycastle.jcajce.provider.asymmetric.RSA** { *; }
 -keep class org.bouncycastle.jcajce.provider.asymmetric.rsa.** { *; }
 
-# Optional parts that are not packaged: other TLS providers, a logging backend, depot decompression.
+# Optional parts that are not packaged: other TLS providers, a logging backend, JavaSteam's own Zstandard.
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.jsse.**
 -dontwarn org.openjsse.**
@@ -27,7 +27,6 @@
 -dontwarn org.graalvm.**
 -dontwarn com.oracle.svm.**
 -dontwarn org.codehaus.mojo.**
--dontwarn org.tukaani.xz.**
 -dontwarn com.github.luben.zstd.**
 -dontwarn org.spongycastle.**
 -dontwarn java.lang.management.**

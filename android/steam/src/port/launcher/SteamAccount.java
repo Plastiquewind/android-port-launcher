@@ -25,7 +25,7 @@ import javax.crypto.spec.GCMParameterSpec;
 final class SteamAccount {
     static final String FILE = "steam";
     private static final String ALIAS = "launcher.steam", STORE = "AndroidKeyStore", LOGIN = "login", NAME = "name", OWNS = "owns",
-        ENDED = "ended", REGION = "region", ID = "id";
+        ENDED = "ended", REGION = "region", ID = "id", LICENCE = "licence.";
     private static final int NONCE_BYTES = 12, TAG_BITS = 128;
 
     /** Where the key is: the Keystore on a device, memory in the tests. */
@@ -76,6 +76,22 @@ final class SteamAccount {
     /** What a later log-on answered; nothing changes when the player has signed out meanwhile. */
     void answered(String name, Boolean owns) {
         State.update(folder, FILE, values -> { if (values.containsKey(LOGIN)) describe(values, name, owns); });
+    }
+
+    /** Which apps the account has a licence for, as Steam last answered; one that is missing is not known. */
+    Map<Integer, Boolean> licences() {
+        Properties values = State.read(folder, FILE);
+        Map<Integer, Boolean> has = new HashMap<>();
+        for (String key : values.stringPropertyNames())
+            if (key.startsWith(LICENCE)) has.put(Integer.parseInt(key.substring(LICENCE.length())), "1".equals(values.getProperty(key)));
+        return has;
+    }
+
+    void licences(Map<Integer, Boolean> has) {
+        State.update(folder, FILE, values -> {
+            if (values.containsKey(LOGIN)) for (Map.Entry<Integer, Boolean> one : has.entrySet())
+                values.setProperty(LICENCE + one.getKey(), one.getValue() ? "1" : "0");
+        });
     }
 
     /** Steam's number for where the player is, from the last log-on: the next one gets servers nearby. 0: not known. */

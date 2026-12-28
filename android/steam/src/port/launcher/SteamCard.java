@@ -53,6 +53,7 @@ final class SteamCard extends ExtraCard {
     private final Ui ui;
     private final int app;
     private final String saves;    /* the save folder, in the app's folder of the shared storage */
+    private final boolean cloud;   /* else only the download needs the account */
     private final SteamAccount account;
     private final CloudSync record;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -71,6 +72,7 @@ final class SteamCard extends ExtraCard {
         this.ui = ui;
         app = SteamAfterPlay.app(steam);
         saves = SteamAfterPlay.saves(steam);
+        cloud = SteamAfterPlay.syncs(steam);
         account = new SteamAccount(activity);
         record = SteamSync.record(activity, saves);
         download = new SteamDownloadCard((LauncherActivity) activity, ui, app, steam, this);
@@ -83,6 +85,7 @@ final class SteamCard extends ExtraCard {
     }
 
     @Override void resume() {
+        if (!cloud) { show(); return; }
         SteamAfterPlay.clear(activity);
         show();
         if (activity.getIntent().getBooleanExtra(SteamAfterPlay.EXTRA_ASK, false)) {   /* its notification was tapped */
@@ -112,6 +115,9 @@ final class SteamCard extends ExtraCard {
     @Override boolean filesInstead(LinearLayout card, Spec.Distribution d) { return download.instead(card, d); }
     @Override View[] filesOffer(Spec.Distribution d, List<Spec.Part> missing, boolean idle) { return download.offer(d, missing, idle); }
     @Override View filesMore(Spec.Distribution d, boolean idle) { return download.more(d, idle); }
+    @Override String missing(Spec.Distribution d, Spec.Option o, String value) { return download.missing(d, o, value); }
+    @Override String instead(Spec.Distribution d, Spec.Option o) { return download.instead(d, o); }
+    @Override String reads(Spec.Distribution d, Spec.Part p) { return download.reads(d, p); }
     @Override void tick() { download.tick(); }
     @Override void ready() { download.ready(); }
     @Override void picked(File folder) { download.picked(folder); }
@@ -119,57 +125,69 @@ final class SteamCard extends ExtraCard {
     /* --------------------------------------------------------------- card */
 
     SteamAccount.Status status() { return account.status(); }
+    java.util.Map<Integer, Boolean> licences() { return account.licences(); }
 
     void show() {
         View focused = holder.findFocus();
         Object tag = focused != null ? focused.getTag() : null;
         holder.removeAllViews();
         LinearLayout card = ui.card(holder);
-        card.addView(ui.heading(t(SteamTexts.TITLE)));
+        card.addView(ui.heading(t(cloud ? SteamTexts.TITLE : SteamTexts.STEAM)));
         SteamAccount.Status status = account.status();
         if (!status.signedIn) {
-            card.addView(ui.label(t(status.ended ? SteamTexts.ENDED : SteamTexts.PITCH), 15, ui.text));
-            card.addView(ui.label(t(status.ended ? SteamTexts.ENDED_WHY : SteamTexts.WHY), 13, ui.muted));
+            card.addView(ui.label(t(status.ended ? SteamTexts.ENDED : cloud ? SteamTexts.PITCH : SteamTexts.STEAM_PITCH), 15, ui.text));
+            card.addView(ui.label(t(!status.ended ? SteamTexts.WHY : cloud ? SteamTexts.ENDED_WHY : SteamTexts.STEAM_ENDED_WHY), 13, ui.muted));
             card.addView(ui.buttons(ui.button(t(SteamTexts.SIGN_IN), Ui.SECONDARY, this::signIn)));
             card.addView(ui.label(t(SteamTexts.UNOFFICIAL), 12, ui.muted));
         } else {
             card.addView(ui.label(status.name.isEmpty() ? t(SteamTexts.SIGNED_IN_UNNAMED)
                 : SteamTexts.fmt(activity, SteamTexts.SIGNED_IN, status.name), 15, ui.text));
-            SteamSync.Run run = SteamSync.current();
-            CloudSync.Status sync = record.status();
-            String last = sync.time > 0 ? when(sync.time) : "";
-            TextView button = null;
-            int line;
-            if (run != null && !run.finished) {
-                line = SteamTexts.COMPARING;
-                button = ui.button(Texts.t(activity, Texts.STOP), Ui.SECONDARY, this::stopSync);
-            } else if (Boolean.FALSE.equals(status.owns)) {
-                line = SteamTexts.NOT_OWNED;
-                button = ui.button(t(SteamTexts.OTHER_ACCOUNT), Ui.SECONDARY, this::signIn);
-            } else if (unreachable) {
-                line = last.isEmpty() ? SteamTexts.UNREACHABLE : SteamTexts.UNREACHABLE_SINCE;
-                button = ui.button(Texts.t(activity, Texts.TEX_RESCAN), Ui.SECONDARY, this::syncNow);
-            } else if (sync.undecided) {
-                line = SteamTexts.UNDECIDED;
-                button = ui.button(t(SteamTexts.CHOOSE), Ui.SECONDARY, this::syncNow);
-            } else if (sync.unsent) {
-                line = SteamTexts.UNSENT;
-                button = ui.button(Texts.t(activity, Texts.TEX_RESCAN), Ui.SECONDARY, this::syncNow);
-            } else {
-                line = last.isEmpty() ? SteamTexts.NEVER : SteamTexts.IN_SYNC;
-                button = ui.button(t(SteamTexts.SYNC_NOW), Ui.SECONDARY, this::syncNow);
+            if (cloud) sync(card, status);
+            else {
+                TextView out = ui.button(t(SteamTexts.SIGN_OUT), Ui.SECONDARY, this::askSignOut);
+                boolean owns = !Boolean.FALSE.equals(status.owns);
+                if (!owns) card.addView(ui.label(t(SteamTexts.STEAM_NOT_OWNED), 13, ui.error));
+                card.addView(owns ? ui.buttons(out) : ui.buttons(ui.button(t(SteamTexts.OTHER_ACCOUNT), Ui.SECONDARY, this::signIn), out));
             }
-            int colour = line == SteamTexts.COMPARING || line == SteamTexts.NEVER ? ui.muted : line == SteamTexts.NOT_OWNED ? ui.error
-                : line == SteamTexts.IN_SYNC ? ui.good : Ui.WARNING;
-            card.addView(ui.label(line == SteamTexts.IN_SYNC || line == SteamTexts.UNREACHABLE_SINCE
-                ? SteamTexts.fmt(activity, line, last) : t(line), 13, colour));
-            card.addView(line == SteamTexts.COMPARING ? ui.buttons(button)
-                : ui.buttons(button, ui.button(t(SteamTexts.SIGN_OUT), Ui.QUIET, this::askSignOut)));
         }
         if (tag == null) return;
         View next = holder.findViewWithTag(tag);
         if (next == null) next = LauncherActivity.firstButton(holder);
         if (next != null) next.requestFocus();
+    }
+
+    /** How it stands with the saves. */
+    private void sync(LinearLayout card, SteamAccount.Status status) {
+        SteamSync.Run run = SteamSync.current();
+        CloudSync.Status sync = record.status();
+        String last = sync.time > 0 ? when(sync.time) : "";
+        TextView button = null;
+        int line;
+        if (run != null && !run.finished) {
+            line = SteamTexts.COMPARING;
+            button = ui.button(Texts.t(activity, Texts.STOP), Ui.SECONDARY, this::stopSync);
+        } else if (Boolean.FALSE.equals(status.owns)) {
+            line = SteamTexts.NOT_OWNED;
+            button = ui.button(t(SteamTexts.OTHER_ACCOUNT), Ui.SECONDARY, this::signIn);
+        } else if (unreachable) {
+            line = last.isEmpty() ? SteamTexts.UNREACHABLE : SteamTexts.UNREACHABLE_SINCE;
+            button = ui.button(Texts.t(activity, Texts.TEX_RESCAN), Ui.SECONDARY, this::syncNow);
+        } else if (sync.undecided) {
+            line = SteamTexts.UNDECIDED;
+            button = ui.button(t(SteamTexts.CHOOSE), Ui.SECONDARY, this::syncNow);
+        } else if (sync.unsent) {
+            line = SteamTexts.UNSENT;
+            button = ui.button(Texts.t(activity, Texts.TEX_RESCAN), Ui.SECONDARY, this::syncNow);
+        } else {
+            line = last.isEmpty() ? SteamTexts.NEVER : SteamTexts.IN_SYNC;
+            button = ui.button(t(SteamTexts.SYNC_NOW), Ui.SECONDARY, this::syncNow);
+        }
+        int colour = line == SteamTexts.COMPARING || line == SteamTexts.NEVER ? ui.muted : line == SteamTexts.NOT_OWNED ? ui.error
+            : line == SteamTexts.IN_SYNC ? ui.good : Ui.WARNING;
+        card.addView(ui.label(line == SteamTexts.IN_SYNC || line == SteamTexts.UNREACHABLE_SINCE
+            ? SteamTexts.fmt(activity, line, last) : t(line), 13, colour));
+        card.addView(line == SteamTexts.COMPARING ? ui.buttons(button)
+            : ui.buttons(button, ui.button(t(SteamTexts.SIGN_OUT), Ui.QUIET, this::askSignOut)));
     }
 
     private String t(int id) { return SteamTexts.t(activity, id); }
@@ -417,7 +435,7 @@ final class SteamCard extends ExtraCard {
 
     @Override boolean beforePlay(Runnable go) {
         SteamAccount.Status status = account.status();
-        if (!status.signedIn || Boolean.FALSE.equals(status.owns)) return false;
+        if (!cloud || !status.signedIn || Boolean.FALSE.equals(status.owns)) return false;
         if (starting != null) return true;
         if (gameRuns()) {   /* another edition, or one on its way out: no sync beside it, but this start counts too */
             SteamSync.Run run = SteamSync.current();
@@ -504,7 +522,7 @@ final class SteamCard extends ExtraCard {
     /* ----------------------------------------------------------- sign out */
 
     private void askSignOut() {
-        question = ui.show(ui.dialog().setTitle(t(SteamTexts.SIGN_OUT_ASK)).setMessage(t(SteamTexts.SIGN_OUT_WHY))
+        question = ui.show(ui.dialog().setTitle(t(SteamTexts.SIGN_OUT_ASK)).setMessage(t(cloud ? SteamTexts.SIGN_OUT_WHY : SteamTexts.STEAM_SIGN_OUT_WHY))
             .setNegativeButton(Texts.t(activity, Texts.CANCEL), null)
             .setPositiveButton(t(SteamTexts.SIGN_OUT), (d, which) -> {
                 SteamSync.Run run = SteamSync.current();
@@ -518,7 +536,7 @@ final class SteamCard extends ExtraCard {
             }));
     }
 
-    private void signIn() { signIn(this::syncNow); }
+    private void signIn() { signIn(cloud ? this::syncNow : download::library); }
 
     /** then: what the player signs in for. */
     void signIn(Runnable then) {

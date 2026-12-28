@@ -43,6 +43,8 @@ final class SteamAfterPlay {
         return steam == null ? new JSONObject() : steam;
     }
     static int app(JSONObject steam) { return steam.optInt("appId"); }
+    /** Whether the saves go to Steam Cloud: not with "saves": false, for a game whose saves Steam keeps in another way. */
+    static boolean syncs(JSONObject steam) { return !Boolean.FALSE.equals(steam.opt("saves")); }
     static String saves(JSONObject steam) { return steam.optString("saves", "userdata/SteamCloud"); }
     private static CloudSync record(Context context) { return SteamSync.record(context, saves(settings(context))); }
 
@@ -53,7 +55,7 @@ final class SteamAfterPlay {
 
     /** In the game's process (ExtraCard.gameStarted). Without a sign-in no process is started. */
     static void watch(Context context) {
-        if (connection != null || !signedIn(context)) return;
+        if (connection != null || !syncs(settings(context)) || !signedIn(context)) return;
         connection = new ServiceConnection() {
             @Override public void onServiceConnected(ComponentName name, IBinder service) { }
             @Override public void onServiceDisconnected(ComponentName name) { }
