@@ -231,15 +231,22 @@ final class SteamDepot {
         return false;
     }
 
-    /** The folder ("" or "a/b/") of a depot in which these folders are; null when they are nowhere. */
+    /** The folder ("" or "a/b/") of a depot in which these folders are, the uppermost of several; null when they are nowhere. */
     private static String above(List<String> names, List<List<String>> folders) {
+        String best = null;
+        int least = 0;
         for (List<String> of : folders) for (String folder : of) for (String name : names) {
             String want = Download.lower(folder);
             if (name.startsWith(want)) return "";
             int at = name.indexOf("/" + want);
-            if (at >= 0) return name.substring(0, at + 1);
+            if (at < 0) continue;
+            String root = name.substring(0, at + 1);
+            int depth = root.split("/", -1).length;
+            if (best != null && depth >= least) continue;
+            best = root;
+            least = depth;
         }
-        return null;
+        return best;
     }
 
     /** The path with each of its folders, and itself, as they were spelled first. */

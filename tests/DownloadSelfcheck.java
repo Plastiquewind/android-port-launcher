@@ -643,6 +643,10 @@ final class DownloadSelfcheck {
         SteamDepot.choose(alone, Collections.singletonList(spanish), keys.subList(1, 2), Collections.singletonList(only), part(), true);
         check(paths(alone).equals("[DATA/Voices/Spanish(Mexico)/a.bnk]") && alone.size == 7 && alone.items.get(0).pieces.get(0).depot.id == 4,
             "only the pack, for a game that is there: " + paths(alone));
+        DepotManifest twice = manifest(file("Extra\\Old\\Data\\Voices\\Spanish(Mexico)\\a.bnk", 1), file("Game\\Data\\Voices\\Spanish(Mexico)\\a.bnk", 7));
+        SteamDepot.Plan upper = new SteamDepot.Plan();
+        SteamDepot.choose(upper, Collections.singletonList(twice), keys.subList(1, 2), Collections.singletonList(only), part(), true);
+        check(paths(upper).equals("[Data/Voices/Spanish(Mexico)/a.bnk]") && upper.size == 7, "the uppermost of two folders of that name: " + upper.size);
         for (boolean adding : new boolean[] {false, true}) {
             int code = 0;
             try {
@@ -692,6 +696,9 @@ final class DownloadSelfcheck {
         File real = SteamVoices.onDisk(game, "Data/Voices/ENGLISH/");
         check(real != null && real.getPath().endsWith("DATA" + File.separator + "voices" + File.separator + "English")
             && SteamVoices.onDisk(game, "Data/Voices/French(France)/") == null, "a folder is moved by its name on the disk: " + real);
+        File other = new File(new File(game, "data"), "VOICES");
+        check(SteamVoices.spelled(other).getPath().endsWith(game.getName() + File.separator + "DATA" + File.separator + "voices")
+            && SteamVoices.spelled(new File(game, "none/Sub")).getPath().endsWith("none" + File.separator + "Sub"), "the path of the game itself too: " + SteamVoices.spelled(other));
         File beside = SteamVoices.target(game);
         check(SteamVoices.game(beside).equals(game) && !beside.equals(game) && v.there(game).isEmpty(), "no pack is there");
         final boolean[] dies = {true};
@@ -746,6 +753,13 @@ final class DownloadSelfcheck {
         int code = 0;
         try { SteamVoices.place(files, new File(game.getPath() + "-gone"), v.packs.subList(0, 1)); } catch (Failure f) { code = f.code; }
         check(code == Failure.READ_ONLY && !new File(game.getPath() + "-gone").exists(), "a game that is gone does not begin anew with a pack");
+        write(game, "DATA/voices/French(France)", "a file of the player");
+        code = 0;
+        try { SteamVoices.place(files, game, v.packs.subList(0, 1)); } catch (Failure f) { code = f.code; }
+        SteamVoices.remove(game, v.packs);
+        File own = new File(game, "DATA/voices/French(France)");
+        check(code == Failure.READ_ONLY && own.isFile() && own.length() == 20, "a file with the name of a pack is neither replaced nor deleted");
+        check(own.delete(), "the file is gone again");
         File old = new File(game.getPath() + ".voices.old/0");
         check(old.mkdirs() && SteamVoices.untidy(game), "what an ended app left of deleted packs");
         SteamVoices.tidy(game);

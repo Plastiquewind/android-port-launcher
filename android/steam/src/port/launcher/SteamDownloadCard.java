@@ -196,8 +196,7 @@ final class SteamDownloadCard {
                 }
                 if (game != null && wanted.isEmpty()) {
                     /* What was kept of an earlier download is not wanted any more either. */
-                    if (kept && launcher.idle()) delete(before);
-                    if (!unwanted.isEmpty()) remove(voices, game, unwanted);
+                    if (kept || !unwanted.isEmpty()) remove(voices, game, unwanted, kept ? before : null);
                     return;
                 }
                 if (!unwanted.isEmpty() && gameRuns()) return;
@@ -241,13 +240,17 @@ final class SteamDownloadCard {
         return true;
     }
 
-    private void remove(SteamVoices voices, File game, List<SteamVoices.Pack> packs) {
-        if (gameRuns()) return;
-        show(ui.dialog().setTitle(t(SteamTexts.DELETE_VOICES))
-            .setMessage(fmt(SteamTexts.DELETE_VOICES_WHY, titles(packs), size(SteamVoices.size(game, packs)), Texts.of(launcher, voices.base)))
+    /** kept: an earlier download whose files go too, or null. */
+    private void remove(SteamVoices voices, File game, List<SteamVoices.Pack> packs, SteamDownload.Record kept) {
+        if (!packs.isEmpty() && gameRuns()) return;
+        String why = packs.isEmpty() ? "" : fmt(SteamTexts.DELETE_VOICES_WHY, titles(packs), size(SteamVoices.size(game, packs)), Texts.of(launcher, voices.base));
+        if (kept != null) why += (why.isEmpty() ? "" : "\n\n") + fmt(SteamTexts.GIVES_UP, size(Download.occupied(kept.target)), game.getPath());
+        show(ui.dialog().setTitle(t(SteamTexts.DELETE_VOICES)).setMessage(why)
             .setNegativeButton(Texts.t(launcher, Texts.CANCEL), null)
             .setPositiveButton(Texts.t(launcher, Texts.DELETE), (d, w) -> {
-                if (launcher.idle() && !gameRuns()) launcher.startJob(new SteamVoices.Removal(Texts.t(launcher, Texts.JOB_CLEAN), game, packs));
+                if (!launcher.idle() || !packs.isEmpty() && gameRuns()) return;
+                if (kept != null) delete(kept);
+                if (!packs.isEmpty()) launcher.startJob(new SteamVoices.Removal(Texts.t(launcher, Texts.JOB_CLEAN), game, packs));
             }), AlertDialog.BUTTON_NEGATIVE);
     }
 
@@ -393,8 +396,10 @@ final class SteamDownloadCard {
         SteamDownload.Record before = record();
         boolean givesUp = before.mode == SteamDownload.Record.Mode.KEPT && !before.target.equals(about.target) && Download.begun(before.target);
         about.givenUp = givesUp ? before.target : null;
+        long lost = givesUp ? Download.occupied(before.target)   /* or voices that were on their way and are not chosen any more */
+            : goal.adding && !goal.voices.containsAll(voices.pick(before.voices)) && Download.begun(about.target) ? Download.occupied(about.target) - about.here() : 0;
         String why = t(goal.adding ? SteamTexts.VOICES_WHY : SteamTexts.GET_WHY) + (!replace.isEmpty() ? "\n\n" + Texts.t(launcher, Texts.REPLACE) : "")
-            + (givesUp ? "\n\n" + fmt(SteamTexts.GIVES_UP, size(Download.occupied(before.target)), before.game().getPath()) : "");
+            + (givesUp || lost > 0 ? "\n\n" + fmt(SteamTexts.GIVES_UP, size(lost), before.game().getPath()) : "");
         box.addView(ui.label(launcher.withNotificationNote(why), 15, 0xDDFFFFFF));
         ScrollView scroll = new ScrollView(launcher);
         scroll.setFocusable(false);
@@ -435,7 +440,7 @@ final class SteamDownloadCard {
     }
 
     private void start(SteamDownload.Goal goal, File target, SteamDepot.Plan plan, boolean mobile, String replace, String version, File givenUp) {
-        if (!launcher.idle()) return;
+        if (!launcher.idle() || !goal.unwanted.isEmpty() && gameRuns()) return;   /* it begins with deleting them */
         launcher.startJob(new SteamDownload(launcher, app, steam, goal, target, plan, mobile, replace, version, givenUp));
     }
 

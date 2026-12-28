@@ -124,20 +124,36 @@ final class SteamVoices {
     static File onDisk(File root, String path) {
         File at = root;
         for (String part : path.split("/")) {
-            String[] names = at.list();
-            String found = null;
-            if (names != null) for (String name : names)
-                if (name.equals(part) || found == null && name.equalsIgnoreCase(part)) found = name;
+            String found = name(at, part);
             if (found == null) return null;
             at = new File(at, found);
         }
         return at;
     }
 
+    private static String name(File folder, String part) {
+        String[] names = folder.list();
+        String found = null;
+        if (names != null) for (String name : names)
+            if (name.equals(part) || found == null && name.equalsIgnoreCase(part)) found = name;
+        return found;
+    }
+
+    /** The same for the path of a folder that is there. What lies above the app's reach cannot be listed and stays as it is. */
+    static File spelled(File folder) {
+        File parent = folder.getParentFile();
+        if (parent == null) return folder;
+        parent = spelled(parent);
+        String found = name(parent, folder.getName());
+        return new File(parent, found != null ? found : folder.getName());
+    }
+
     /** Moves finished packs into the game. One that has come there in another way meanwhile stays as it is. After a process
      *  that ended on the way, the packs that are there already are not asked for again. */
     static void place(File files, File game, List<Pack> packs) throws IOException {
         if (!game.isDirectory()) throw new Failure(Failure.READ_ONLY, game.getPath());   /* never the beginning of a new one */
+        files = spelled(files);
+        game = spelled(game);
         for (Pack p : packs) {
             if (there(game, p)) continue;
             File from = onDisk(files, p.path);
@@ -150,17 +166,20 @@ final class SteamVoices {
             }
             if (!at.isDirectory() && !at.mkdirs()) throw new Failure(Failure.READ_ONLY, at.getPath());
             File empty = onDisk(at, names[names.length - 1]);
-            if (empty != null && !empty.delete() || !from.renameTo(new File(at, from.getName()))) throw new Failure(Failure.READ_ONLY, at.getPath());
+            if (empty != null && !(empty.isDirectory() && empty.delete())) throw new Failure(Failure.READ_ONLY, empty.getPath());   /* not a pack: the player's */
+            if (!from.renameTo(new File(at, from.getName()))) throw new Failure(Failure.READ_ONLY, at.getPath());
         }
     }
 
     /** Deletes packs from the game. They leave it whole first, so that an app that ends meanwhile leaves no half of one. */
-    static void remove(File game, List<Pack> packs) throws IOException {
+    static synchronized void remove(File game, List<Pack> packs) throws IOException {   /* not while an earlier rest is tidied up */
+        if (!game.isDirectory()) return;
+        game = spelled(game);
         File old = new File(game.getPath() + OLD);
         try {
             for (Pack p : packs) {
                 File folder = onDisk(game, p.path);
-                if (folder == null) continue;
+                if (folder == null || !folder.isDirectory()) continue;
                 if (!old.isDirectory() && !old.mkdirs()) throw new Failure(Failure.READ_ONLY, old.getPath());
                 File out;
                 int n = 0;
@@ -171,7 +190,7 @@ final class SteamVoices {
     }
 
     static boolean untidy(File game) { return new File(game.getPath() + OLD).isDirectory(); }
-    static void tidy(File game) { if (untidy(game)) Install.delete(new File(game.getPath() + OLD)); }
+    static synchronized void tidy(File game) { if (untidy(game)) Install.delete(new File(game.getPath() + OLD)); }
 
     /** Only deleting, for which Steam is not needed. */
     static final class Removal extends Work.Job {
