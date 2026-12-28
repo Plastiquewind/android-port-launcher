@@ -35,6 +35,8 @@ abstract class ExtraCard {
     View[] filesOffer(Spec.Distribution d, List<Spec.Part> missing, boolean idle) { return null; }
     /** What else can be done with the files of a game that is there: a row below the launcher's buttons, or null. */
     View filesMore(Spec.Distribution d, boolean idle) { return null; }
+    /** Why a value of a choice option cannot be chosen, in a word or two, such as a language that is not on the device; null: it can. */
+    String missing(Spec.Distribution d, Spec.Option o, String value) { return null; }
     /** Several times a second while a job with a card of its own runs. */
     void tick() { }
     /** The launcher is in front, has looked at the files and does nothing else. */

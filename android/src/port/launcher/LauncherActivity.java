@@ -1397,7 +1397,7 @@ public final class LauncherActivity extends Activity {
             }
         }
         textureScan = null;
-        refresh(Texts.PERM_FILES, Texts.PLAY, Texts.GAME_FILES, Texts.RENDERER, Texts.TEXTURES, Texts.SPACE);
+        refresh(Texts.PERM_FILES, Texts.PLAY, Texts.GAME_FILES, Texts.RENDERER, Texts.OPTIONS, Texts.TEXTURES, Texts.SPACE);
     }
 
     private void askStop() {
@@ -1563,14 +1563,18 @@ public final class LauncherActivity extends Activity {
                 if (!hint.isEmpty()) block.addView(ui.label(hint, 12, ui.muted));
                 if (o.choices.size() > DROPDOWN_FROM) {
                     /* A long list folds into one field that opens it as a dialog. */
-                    int current = Math.max(0, o.choices.indexOf(value));
+                    int saved = Math.max(0, o.choices.indexOf(value));
+                    /* One that is missing is not what the game starts with. */
+                    int current = missing(o, saved) == null ? saved : Math.max(0, o.choices.indexOf(o.value));
                     block.addView(ui.choice(Texts.of(this, o.choiceTitles.get(current)) + "  ▾", null, true, true,
                         () -> chooseOption(o, key, current)));
                     continue;
                 }
                 for (int i = 0; i < o.choices.size(); ++i) {
-                    String choice = o.choices.get(i);
-                    block.addView(ui.choice(Texts.of(this, o.choiceTitles.get(i)), null, choice.equals(value), true, () -> {
+                    String choice = o.choices.get(i), missing = missing(o, i);
+                    boolean chosen = choice.equals(value) && missing == null
+                        || choice.equals(o.value) && o.choices.contains(value) && missing(o, o.choices.indexOf(value)) != null;
+                    block.addView(ui.choice(Texts.of(this, o.choiceTitles.get(i)), missing, chosen, missing == null, missing != null ? null : () -> {
                         State.put(this, State.CHOICES, key, choice);
                         refresh(Texts.OPTIONS);
                     }));
@@ -1600,12 +1604,38 @@ public final class LauncherActivity extends Activity {
 
     private void chooseOption(Spec.Option o, String key, int current) {
         String[] titles = new String[o.choices.size()];
-        for (int i = 0; i < titles.length; ++i) titles[i] = Texts.of(this, o.choiceTitles.get(i));
-        ui.show(ui.dialog().setTitle(Texts.of(this, o.title)).setSingleChoiceItems(titles, current, (d, which) -> {
+        boolean[] open = new boolean[titles.length];
+        boolean all = true;
+        for (int i = 0; i < titles.length; ++i) {
+            String missing = missing(o, i);
+            all &= open[i] = missing == null;
+            titles[i] = Texts.of(this, o.choiceTitles.get(i)) + (missing == null ? "" : " · " + missing);
+        }
+        android.app.AlertDialog.Builder dialog = ui.dialog().setTitle(Texts.of(this, o.title));
+        android.content.DialogInterface.OnClickListener chosen = (d, which) -> {
+            if (!open[which]) return;
             State.put(this, State.CHOICES, key, o.choices.get(which));
             d.dismiss();
             refresh(Texts.OPTIONS);
-        }).setNegativeButton(Texts.t(this, Texts.CANCEL), null));
+        };
+        if (all) dialog.setSingleChoiceItems(titles, current, chosen);
+        else dialog.setSingleChoiceItems(new android.widget.ArrayAdapter<String>(dialog.getContext(), android.R.layout.simple_list_item_single_choice, titles) {
+            @Override public boolean areAllItemsEnabled() { return false; }
+            @Override public boolean isEnabled(int at) { return open[at]; }
+            @Override public View getView(int at, View old, android.view.ViewGroup parent) {
+                View row = super.getView(at, old, parent);
+                row.setEnabled(open[at]);
+                row.setAlpha(open[at] ? 1f : 0.42f);
+                return row;
+            }
+        }, current, chosen);
+        ui.show(dialog.setNegativeButton(Texts.t(this, Texts.CANCEL), null));
+    }
+
+    /** What keeps a value from being chosen (ExtraCard.missing); never the option's default. */
+    private String missing(Spec.Option o, int at) {
+        String value = o.choices.get(at);
+        return steam == null || value.equals(o.value) ? null : steam.missing(selected, o, value);
     }
 
     private void editText(Spec.Option o, String key, String value) {

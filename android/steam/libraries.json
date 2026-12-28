@@ -201,6 +201,12 @@
    "size": 69908,
    "sha256": "7b751d952061954d5abfed7181c1f645d336091b679891591d63329c622eb832",
    "license": "SLF4J.txt"
+  },
+  {
+   "artifact": "org.tukaani:xz:1.10",
+   "size": 168569,
+   "sha256": "95c63c1a55b22dd6453890a419cc1a640f790bbf7d8ae82db1e30aefefb08888",
+   "license": "XZ for Java.txt"
   }
  ]
 }

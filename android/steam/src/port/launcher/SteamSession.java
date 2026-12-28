@@ -30,9 +30,13 @@ import java.io.Closeable;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
@@ -218,11 +222,22 @@ final class SteamSession implements Closeable {
      *  anything less is an IOException. A borrowed licence (Family Sharing) does not count. Ask this before any cloud
      *  call: for an app the account does not own the cloud list is empty and not an error. */
     boolean owns(int app) throws IOException, InterruptedException {
+        Boolean owns = licences(Collections.singleton(app)).get(app);
+        if (owns == null) throw new IOException("Steam's licence answer is incomplete");
+        return owns;
+    }
+
+    /** The same for several apps at once; one that is missing in the answer is not known. */
+    Map<Integer, Boolean> licences(Collection<Integer> apps) throws IOException, InterruptedException {
+        Map<Integer, Boolean> has = new HashMap<>();
         try {
             List<PICSRequest> packages = new ArrayList<>();
             for (License licence : await(licences, ANSWER_SECONDS * 1000L))
                 if (valid(licence.getLicenseFlags())) packages.add(new PICSRequest(licence.getPackageID(), licence.getAccessToken()));
-            if (packages.isEmpty()) return false;
+            if (packages.isEmpty()) {
+                for (int app : apps) has.put(app, false);
+                return has;
+            }
             Set<Integer> open = new HashSet<>();
             for (PICSRequest asked : packages) open.add(asked.getId());
             AsyncJobMultiple.ResultSet<PICSProductInfoCallback> answer = await(
@@ -230,12 +245,12 @@ final class SteamSession implements Closeable {
             for (PICSProductInfoCallback part : answer.getResults()) {
                 open.removeAll(part.getUnknownPackages());
                 for (PICSProductInfo info : part.getPackages().values()) {
-                    for (KeyValue id : info.getKeyValues().get("appids").getChildren()) if (id.asInteger() == app) return true;
+                    for (KeyValue id : info.getKeyValues().get("appids").getChildren()) if (apps.contains(id.asInteger())) has.put(id.asInteger(), true);
                     if (!info.isMissingToken()) open.remove(info.getId());
                 }
             }
-            if (!open.isEmpty() || !answer.getComplete() || answer.getFailed()) throw new IOException("Steam's licence answer is incomplete");
-            return false;
+            if (open.isEmpty() && answer.getComplete() && !answer.getFailed()) for (int app : apps) has.putIfAbsent(app, false);
+            return has;
         } catch (ExecutionException | CancellationException | TimeoutException failed) {
             checkOpen();
             throw new IOException("Steam did not send the licences");

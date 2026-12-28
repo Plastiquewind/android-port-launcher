@@ -56,17 +56,21 @@ def text_ok(value):
     return isinstance(value, dict) and value and all(isinstance(k, str) and isinstance(v, str) for k, v in value.items())
 
 
-def validate_voices(spec, voices, depots, need):
-    """Checks app.steam.voices, the voices a player can choose for a download; returns the depots it names, as text."""
-    where = "app.steam.voices"
+def validate_voices(spec, voices, depots, need, extras=False):
+    """Checks app.steam.voices, the voices a player can choose for a download, or app.steam.extras, its add-ons and languages;
+    returns the depots it names, as text."""
+    where = "app.steam.extras" if extras else "app.steam.voices"
     need(isinstance(voices, dict), f"{where} must be an object")
     if not isinstance(voices, dict):
         return set()
-    unknown = set(voices) - {"part", "base", "note", "option", "packs"}
+    unknown = set(voices) - ({"part", "base", "option", "packs", "button", "size"} if extras else {"part", "base", "note", "option", "packs"})
+    if extras:
+        need(text_ok(voices.get("button")), f"{where}.button must be the words of the button for a game that is there")
+        need(type(voices.get("size")) is int and voices["size"] > 0, f"{where}.size must be the game's bytes on the device without any pack")
     need(not unknown, f"{where}: unknown {', '.join(sorted(unknown))}")
     part = voices.get("part")
     need(isinstance(part, str) and part in depots, f"{where}.part must be one of app.steam.depots")
-    need(text_ok(voices.get("base")), f"{where}.base must be the title of the voices that belong to the game")
+    need(text_ok(voices.get("base")), f"{where}.base must be the title of the {'language' if extras else 'voices'} that belong{'s' if extras else ''} to the game")
     need("note" not in voices or text_ok(voices["note"]), f"{where}.note must be a text or a map of texts")
     option = next((o for o in spec.get("options", []) if o.get("key") == voices.get("option")), None)
     need("option" not in voices or option is not None and option.get("type") == "choice",
@@ -79,11 +83,20 @@ def validate_voices(spec, voices, depots, need):
     ids, paths, named = [], [], set()
     for pack in packs if isinstance(packs, list) and all(isinstance(p, dict) for p in packs) else ():
         name = pack.get("id")
-        unknown = set(pack) - {"id", "title", "depots", "path", "size"}
+        unknown = set(pack) - {"id", "title", "depots", "path", "size", *(("addon", "moved", "required", "keep") if extras else ())}
+        addon = extras and pack.get("addon", False)
+        need(type(addon) is bool and type(pack.get("moved", False)) is bool, f"{where}: {name}: addon and moved must be true or false")
+        for key in ("required", "keep"):
+            paths_of = pack.get(key, [])
+            below = str(pack.get("path")).lower()
+            need(isinstance(paths_of, list) and all(isinstance(p, str) and p.lower().startswith(below) and p.lower() != below for p in paths_of),
+                 f"{where}: {name}: {key} must list paths below the pack's own")
+        need(not pack.get("keep") or pack.get("required"), f"{where}: {name}: a pack with keep must say in required what makes it complete")
+        need(not pack.get("keep") or not pack.get("moved"), f"{where}: {name}: a moved pack holds nothing of the player's")
         need(not unknown, f"{where}: {name}: unknown {', '.join(sorted(unknown))}")
         need(isinstance(name, str) and re.fullmatch(r"[\w-]+", name) and name not in ids, f"{where}: id {name!r} must be [A-Za-z0-9_-]+ and its own")
         ids.append(name)
-        need(option is None or name in values, f"{where}: {name} is not a value of the option {voices.get('option')}")
+        need(option is None or addon or name in values, f"{where}: {name} is not a value of the option {voices.get('option')}")
         need(text_ok(pack.get("title")), f"{where}: {name}: title must be a text or a map of texts")
         of = pack.get("depots")
         good = isinstance(of, list) and of and all(type(i) is int and i > 0 for i in of)
@@ -98,7 +111,7 @@ def validate_voices(spec, voices, depots, need):
         if good:
             lower = path.lower()
             need(not any(lower.startswith(p) or p.startswith(lower) for p in paths), f"{where}: {name}: its folder is not its own")
-            need(all(any(n.endswith("/") and lower.startswith(n.lower()) for n in p.get("needed", [])) for p in parts),
+            need(all(any(n.endswith("/") and lower.startswith(n.lower()) or addon and n.lower().startswith(lower) for n in p.get("needed", [])) for p in parts),
                  f"{where}: {name}: the part's needed must name a folder that holds {path}, or a folder or ZIP would come without it")
             need(not any(r.lower().startswith(lower) for p in parts for r in p.get("required", [])),
                  f"{where}: {name}: the game requires a file of {path}, so it cannot be a choice")
@@ -153,10 +166,13 @@ def validate(spec):
         steam = app["steam"]
         need(isinstance(steam, dict), "app.steam must be an object")
         if isinstance(steam, dict):
-            unknown = set(steam) - {"appId", "saves", "depots", "tested", "voices"}
+            unknown = set(steam) - {"appId", "saves", "depots", "tested", "voices", "extras", "licences"}
             need(not unknown, f"app.steam: unknown {', '.join(sorted(unknown))}")
             need(type(steam.get("appId")) is int and steam["appId"] > 0, "app.steam.appId must be the game's Steam app id")
             saves = steam.get("saves", "userdata/SteamCloud")
+            if saves is False:   # no Steam Cloud: the account is only for the download
+                saves = "none"
+                need(steam.get("depots"), "app.steam.saves is false and nothing can be downloaded: the card would be of no use")
             need(isinstance(saves, str) and re.fullmatch(r"[\w-][\w.-]*(/[\w-][\w.-]*)*", saves),
                  "app.steam.saves must be a folder in the app's own folder, such as userdata/SteamCloud")
             depots = steam.get("depots", {})
@@ -175,6 +191,20 @@ def validate(spec):
             named = {str(i) for ids in depots.values() if isinstance(ids, list) for i in ids} if isinstance(depots, dict) else set()
             if "voices" in steam:
                 named |= validate_voices(spec, steam["voices"], depots if isinstance(depots, dict) else {}, need)
+            if "extras" in steam:
+                need("voices" not in steam, "app.steam: extras and voices exclude each other")
+                named |= validate_voices(spec, steam["extras"], depots if isinstance(depots, dict) else {}, need, True)
+            licences = steam.get("licences", {})
+            need(isinstance(licences, dict) and "extras" in steam or not licences, "app.steam.licences must map the app id of an add-on to its depots, for app.steam.extras")
+            covered = []
+            for app_id, of in licences.items() if isinstance(licences, dict) else ():
+                need(app_id.isdigit() and int(app_id) > 0 and int(app_id) != steam.get("appId"), f"app.steam.licences: {app_id} must be the app id of an add-on")
+                good = isinstance(of, list) and of and all(type(i) is int for i in of)
+                need(good, f"app.steam.licences.{app_id} must be a list of Steam depot ids")
+                covered += of if good else []
+            own = {str(i) for ids in depots.values() if isinstance(ids, list) for i in ids} if isinstance(depots, dict) else set()
+            need(len(set(covered)) == len(covered) and all(str(i) in named and str(i) not in own for i in covered),
+                 "app.steam.licences: every depot must be one of app.steam.extras, once")
             for depot, manifest in tested.items() if isinstance(tested, dict) else ():
                 need(depot in named, f"app.steam.tested: {depot} is not in app.steam.depots or app.steam.voices")
                 need(isinstance(manifest, str) and re.fullmatch(r"[1-9][0-9]{0,19}", manifest),

@@ -18,6 +18,7 @@ import java.nio.file.Files;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashMap;
@@ -34,6 +35,9 @@ import java.util.zip.ZipOutputStream;
 import javax.crypto.Cipher;
 import javax.crypto.spec.IvParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
+import org.json.JSONObject;
+import org.tukaani.xz.LZMA2Options;
+import org.tukaani.xz.LZMAOutputStream;
 
 /** Download against content servers on this machine that break, stall and lie, and SteamDepot's choice of files. */
 final class DownloadSelfcheck {
@@ -86,8 +90,56 @@ final class DownloadSelfcheck {
 
     private static byte[] bytes(Random random, int n) { byte[] b = new byte[n]; random.nextBytes(b); return b; }
 
+    /** words(), packed by the original Zstandard with its levels 1 and 19. */
+    private static final String[] ZSTANDARD = {
+        "KLUv/WC4Cl0bALYcRBiQJW0DAMiqFkEA2NDf7o5b2b1ps8zczWJEADsANwBHL5pyvbLtGZZtYUqherEqnbYZOYOc06sRkS0Kg5zBDPyn14oXgxwBwgBAEAQU"
+            + "hoLCCCgMqWmPgQGBGOQIU8QYGAjClGQz+yaemWKKKVU2NE3vaolBDqKuGOTgXRZlZaHmGZGKQQ7ifXLo0nj3K01T7+4oF0356uHZupRlFIOcvix90vWbtps+"
+            + "9BKS4n+jmt0xC+lXdbvc3bJzTU3Xbq2ymu7vUr+3urhGZb+JQc7TbLi/MGVtfysKI6AwCFP0LJPWXGhZm3iLmrh4PpseKtqWi66ahGl7FKYcqc+0rG4g0Fqq"
+            + "kxR/62mriq5HSc55c+0OgVmoscpMZZBkmQMxBB1Jg6rqARHkRIbZ0CRJB6mIEm5HKaV5fxIA0kgKQMfQ7m8AxvsmeB4uMUOhCK4/FmV/XrU3QbUnS4bTS0y9"
+            + "bWKZJhEKbcFwa03WZpbV0V+6+jFHTCWRvrhN4OPJNJKubATnE1BXP2sCH4g1nGSSR3YFRvpBLHTKeC2Ftap8zIh9fRmSdVszCHKhjRyV9RU6yQXfjNrVw0HG"
+            + "ReQynIgmWv+hlCFgNIP8EWsKZQx8ThCyUVyvPtRyuWck2IqFdWMuA3t5JIO98ciLH2l81AZlnVngHclFeqMRe3F4VDtegvYY/msBjv/xSBjZq7GAiTabl2BN"
+            + "0BToBuw3CAz9ifFEVLTg52BVydeR1HjGDF7+3IA3622BRMNVhYG1I4HxCGfSO4uAYvi9Ha9ZG1hKSAwCECs62TDXW4ANNtSL6yCv7eQLgNtCNvEvj549lGJB"
+            + "8EN8Zl7wnsmA6Ab7ikcEPYxx/j4qrQLeVKGhXn0lO+uXpOOYNUIV0o1zLGTFRjq78cdgH3L6rhsGupkyYTWbDJmHKSCxbeG24RwG9vFXDg9eRBjZJl7bVkQp"
+            + "jOfbkSVyywE/6dtCghqUEZQRDdFAr92hO2KR5pbirv0dgyL78aKD8rK74Rd45EvZmeAphg52PGUCYBmSJe2ZuaLlTIK6nMH9xdWpdgtwuozGQScB+OKybhiv"
+            + "YAiA8DyB2ApxYKdwQxzn4i++OG5ICmqQ2kqECh2PytbkmgZy3sC5GTkH3QG2JdkHFJz4zE5f6lE6fozAWm2Jc4jwQOJvHIdnEm0V",
+        "KLUv/WC4Cn0WABbYNRSgWxsA7XYXvx8AbqTklimTR/0TBjkALAAsAHbyYbl4ZaNhj1pDcsp4NXOyJbNVREiDY6EI0D6PVkYMAgJA48EoEBiL28lCItAAFAwO"
+            + "QCGxGAAUh62zj7VH2Nb3F3WGrdp5Z+MquyL6yOdTdpKKWJVpudBZZM9rNyIi+ZXPqIgM5ovN97n7UPGkxMo2y1qy61NiGpd+d0P+Wqv5atoMzc5ENx+dXZ1V"
+            + "5rXrlwFk1F+uxan5vOjKXkRib1TVmxHbpT49F4vEhlSajlzPi5ll5kdy4v1qsvQJgQOooYqMtTEhCAKRIJXeeTEIw4KEaGLJULCg6TIlc42dUsJvNDn8/58q"
+            + "j8mUbxISHf06SruVS+AwuvVFx/IAxb+RumO4pO7ApIpUCZxj8R0iii3TIbIj1o7RCBNZRTAXaT6aZt3fGTFBPpbRFrP/E9F6XaIPhuaBUYnIZzmielKc1F0g"
+            + "Q395M2Cr9yEYWAwgqR6c+unwOa8tWWR50v8wBVeQtNDXuHupJewSk1Qrt7VlHPbhpyzMCaLFmdpfpaDqaPQhqy5jZg1mMcSMSL/JLRKtaC/WJ3kPHGg+YCro"
+            + "/6vrwCeYtDygCqFDJkqkGOVqy+Ge1zczMlRJVEqKHdRE6nZWIgyaG4UgquezwLWo/vj0zyJ+QswHGQm++YVqN7AVSac4tGfrbfyCHltlSTOr7E50uo6vQgJn"
+            + "mXOwMXXyxOOryeaB78CO3Mznb34gLQLhtC9E7g4yZolMS4fPqN2m5lDzc+ssk9eSl2AGUX4/KBy3UQRZAOyasSxv3+zB/xPWi4NkHF6TPCyuKWr6OGFu2/QW"
+            + "vDT7MxRa+bKQK9dpNMg6esTBFroqxLi1oay9k14laFeze8NO/oOyjEti0PkxShpeyzEUB7nZKGbsiDXMLUCY1S7CWA2qM/X0PIXhGwIeq3k5Tkoi3EgU6sm6"
+            + "ytvgGYQqsFYB"};
+
+    private static byte[] words() {
+        Random random = new Random(11);
+        String[] words = {"the ", "same ", "words ", "come ", "back ", "in ", "another ", "order "};
+        StringBuilder text = new StringBuilder();
+        while (text.length() < 3000) {
+            text.append(words[random.nextInt(8)]);
+            if (random.nextInt(6) == 0) text.append(random.nextInt(100000)).append(' ');
+        }
+        return text.substring(0, 3000).getBytes(StandardCharsets.US_ASCII);
+    }
+
     private static byte[] pack(byte[] part, byte[] key, String form) throws Exception {
         ByteArrayOutputStream plain = new ByteArrayOutputStream();
+        if ("lzma".equals(form)) {
+            plain.write("VZa1234".getBytes(StandardCharsets.US_ASCII));
+            LZMA2Options how = new LZMA2Options();
+            how.setDictSize(1 << 16);
+            plain.write((how.getPb() * 5 + how.getLp()) * 9 + how.getLc());
+            plain.write(new byte[] {0, 0, 1, 0});
+            LZMAOutputStream lzma = new LZMAOutputStream(plain, how, false);
+            lzma.write(part);
+            lzma.finish();
+            plain.write("12341234zv".getBytes(StandardCharsets.US_ASCII));
+        } else if (form.startsWith("zstandard")) {
+            plain.write("VSZa1234".getBytes(StandardCharsets.US_ASCII));
+            plain.write(Base64.getDecoder().decode(ZSTANDARD[form.endsWith("1") ? 0 : 1]));
+            plain.write("123412341234zsv".getBytes(StandardCharsets.US_ASCII));
+        } else
         if ("zip".equals(form)) {
             try (ZipOutputStream zip = new ZipOutputStream(plain)) {
                 ZipEntry entry = new ZipEntry("z");
@@ -232,6 +284,8 @@ final class DownloadSelfcheck {
         damaged();
         full();
         changed();
+        packed();
+        extras();
         refused();
         chosen();
         voices();
@@ -515,6 +569,34 @@ final class DownloadSelfcheck {
         }
     }
 
+    /** The ways in which Steam packs a piece. */
+    private static void packed() throws Exception {
+        byte[] data = words();
+        Download.Depot depot = new Download.Depot(481, bytes(new Random(1), 32));
+        for (String form : new String[] {"zip", "lzma", "zstandard 1", "zstandard 19"}) {
+            byte[] sent = pack(data, depot.key, form);
+            Download.Piece p = new Download.Piece(depot, Download.hex(Download.sha().digest(data)), 0, data.length, sent.length);
+            check(sent.length < data.length && Arrays.equals(Download.unpack(p, sent), data), "a piece packed as " + form);
+            int kept = 0;
+            for (int i = 0; i < 200; ++i) {   /* whatever is in it, a damaged piece is only refused */
+                byte[] damaged = form.startsWith("zstandard") ? Base64.getDecoder().decode(ZSTANDARD[form.endsWith("1") ? 0 : 1]) : sent.clone();
+                damaged[i * 7 % damaged.length] ^= 1 << i % 8;
+                try {
+                    if (form.startsWith("zstandard")) Zstandard.unpack(damaged, 0, damaged.length, new byte[data.length]);
+                    else if (!Arrays.equals(Download.unpack(p, damaged), data)) ++kept;   /* a time in it matters to nobody */
+                } catch (IOException refused) { /* as it should */ }
+            }
+            check(kept == 0, "a damaged piece packed as " + form);
+        }
+        byte[] none = pack(new byte[200], depot.key, "VSZa"), other = pack(new byte[200], depot.key, "VZa"), unknown = pack(new byte[200], depot.key, "??");
+        int refused = 0;
+        for (byte[] sent : new byte[][] {none, other, unknown}) {
+            try { Download.unpack(new Download.Piece(depot, Download.hex(Download.sha().digest(data)), 0, 200, sent.length), sent); }
+            catch (IOException e) { ++refused; }
+        }
+        check(refused == 3, "pieces that only begin like packed ones");
+    }
+
     private static void refused() throws Exception {
         Game g = game(1);
         Download.Piece p = g.items.get(0).pieces.get(0);
@@ -535,18 +617,6 @@ final class DownloadSelfcheck {
             new Download.Item("A/b", 0, Collections.<Download.Piece>emptyList())), Collections.singletonList("http://127.0.0.1:1"), () -> true); }
         catch (Failure f) { code = f.code; }
         check(code == Failure.CORRUPT, "two files that are one");
-        for (String form : new String[] {"VZa", "VSZa"}) {
-            Game other = game(3);
-            Download.Piece first = other.items.get(0).pieces.get(1);
-            byte[] sent = pack(new byte[200], other.depot.key, form);
-            other.packed.put("481/" + first.sha, sent);
-            List<Download.Piece> pieces = new ArrayList<>(other.items.get(0).pieces);
-            pieces.set(1, new Download.Piece(first.depot, first.sha, first.offset, first.size, sent.length));
-            other.items.set(0, new Download.Item(other.items.get(0).path, other.items.get(0).size, pieces));
-            try (FakeServer s = new FakeServer(other)) {
-                check(run(download(target(), other, s)) == Failure.METHOD && s.times.get("481/" + first.sha) == 1, "a compression it does not know: " + form);
-            }
-        }
         check(new Download.Depot(5, new byte[] {42, 42}).toString().equals("depot 5"), "a key is in no text");
     }
 
@@ -762,8 +832,97 @@ final class DownloadSelfcheck {
         check(own.delete(), "the file is gone again");
         File old = new File(game.getPath() + ".voices.old/0");
         check(old.mkdirs() && SteamVoices.untidy(game), "what an ended app left of deleted packs");
-        SteamVoices.tidy(game);
+        SteamVoices.tidy(game, v.packs);
         check(!SteamVoices.untidy(game) && tree(game).equals(before), "is tidied up");
+    }
+
+    /** An add-on with its own licence and the player's saved games, and a language that lies beside the game's files. */
+    private static void extras() throws Exception {
+        JSONObject steam = new JSONObject(("{'appId': 480, 'licences': {'490': [3, 4, 6]}, 'extras': {'part': 'game', 'base': 'English', 'button': 'More', 'size': 9, 'packs': ["
+            + "{'id': 'island', 'title': 'Island', 'addon': true, 'depots': [3, 4], 'path': 'Island/', 'required': ['Island/Bin/main.u', 'Island/Maps/'],"
+            + " 'keep': ['Island/Saves/', 'Island/Bin/User.ini'], 'size': 5},"
+            + "{'id': 'de', 'title': 'Deutsch', 'depots': [5, 6], 'path': 'languages/de/', 'moved': true, 'size': 6}]}}").replace('\'', '"'));
+        SteamVoices v = SteamVoices.of(steam, "main", "game");
+        SteamVoices.Pack island = v.packs.get(0), german = v.packs.get(1);
+        check(v.extras && v.size == 9 && island.addon && !german.addon && german.moved && SteamVoices.of(steam, "main", "other") == null, "add-ons and languages of a part");
+        check(SteamVoices.depots(Arrays.asList(1), v.packs).toString().equals("{1=null, 3=[Island/], 4=[Island/], 5=[], 6=[]}")
+            && SteamVoices.moved(v.packs).toString().equals("{5=languages/de/, 6=languages/de/}")
+            && SteamVoices.musts(v.packs).toString().equals("[Island/Bin/main.u, Island/Maps/, languages/de/]"), "what is asked for");
+
+        /* licences */
+        Map<Integer, Boolean> has = new HashMap<>();
+        has.put(480, true);
+        check(SteamVoices.licences(steam).toString().equals("[480, 490]") && SteamVoices.licence(steam, 4) == 490 && SteamVoices.licence(steam, 5) == 480, "whose licence covers a depot");
+        check(SteamVoices.licensed(steam, island, has) == null && SteamVoices.licensed(steam, german, has), "an answer that says nothing of an app");
+        has.put(490, false);
+        check(!SteamVoices.licensed(steam, island, has) && SteamVoices.licensed(steam, german, has), "an account without the add-on");
+        SteamDownload.Goal goal = new SteamDownload.Goal(null, null, v.packs.subList(1, 2), true, Collections.<SteamVoices.Pack>emptyList());
+        Map<Integer, List<String>> depots = goal.depots(steam);
+        goal.licensed(steam, has, depots);
+        check(depots.keySet().toString().equals("[5]"), "a language comes without what belongs to the add-on: " + depots);
+        String told = "";
+        try { new SteamDownload.Goal(null, null, v.packs, true, Collections.<SteamVoices.Pack>emptyList()).licensed(steam, has, depots); }
+        catch (SteamDownload.NoAccess no) { told = no.code + no.detail; }
+        check(told.equals(SteamDownload.Record.NOT_OWNED + "island"), "an add-on the account lacks is named: " + told);
+
+        /* which files */
+        Spec.Part part = part();
+        part.needed.addAll(Arrays.asList(new Glob("Island/Maps/"), new Glob("Island/Bin/*.u"), new Glob("Bin/*.int")));
+        List<Download.Depot> keys = new ArrayList<>();
+        for (int id : new int[] {1, 3, 5, 6}) keys.add(new Download.Depot(id, new byte[32]));
+        DepotManifest base = manifest(file("Data\\main.pak", 25), file("Data\\Maps\\one.map", 10)),
+            addon = manifest(file("Island\\Maps\\two.map", 7), file("Island\\Bin\\main.u", 5), file("Island\\Bin\\game.exe", 50)),
+            words = manifest(file("Bin\\Text.int", 3), file("DATA\\sounds.pak", 4), file("Bin\\game.exe", 9)), more = manifest(file("Island\\Bin\\X.u", 1), file("bin\\text.int", 2));
+        List<String> below = Collections.singletonList("Island/"), none = Collections.<String>emptyList(), to = Arrays.asList(null, null, "languages/de/", "languages/de/");
+        SteamDepot.Plan plan = new SteamDepot.Plan(), language = new SteamDepot.Plan(), both = new SteamDepot.Plan();
+        SteamDepot.choose(plan, Arrays.asList(base, addon, words, more), keys, Arrays.asList(null, below, none, none), to, SteamVoices.musts(v.packs), part, false);
+        check(paths(plan).equals("[Data/Maps/one.map, Data/main.pak, Island/Bin/main.u, Island/Maps/two.map, languages/de/Bin/Text.int, languages/de/DATA/sounds.pak, languages/de/Island/Bin/X.u]")
+            && plan.size == 25 + 10 + 7 + 5 + 2 + 4 + 1, "the game, its add-on and a language in its own folder, no programs: " + paths(plan) + plan.size);
+        SteamDepot.choose(language, Arrays.asList(words, more), keys.subList(2, 4), Arrays.asList(none, none), to.subList(2, 4), SteamVoices.musts(v.packs.subList(1, 2)), part, true);
+        check(paths(language).equals("[languages/de/Bin/Text.int, languages/de/DATA/sounds.pak, languages/de/Island/Bin/X.u]"), "only a language: " + paths(language));
+        SteamDepot.choose(both, Arrays.asList(addon, words), keys.subList(1, 3), Arrays.asList(below, none), to.subList(1, 3), SteamVoices.musts(v.packs), part, true);
+        check(both.items.size() == 4, "an add-on and a language for a game that is there: " + paths(both));
+        int code = 0;
+        try { SteamDepot.choose(new SteamDepot.Plan(), Arrays.asList(manifest(file("Island\\Bin\\main.u", 5))), keys.subList(1, 2), Arrays.asList(below), to.subList(1, 2), SteamVoices.musts(v.packs.subList(0, 1)), part, true); }
+        catch (Failure f) { code = f.code; }
+        check(code == Failure.NOT_FOUND, "an add-on without what it requires is refused");
+
+        /* on the device */
+        File game = target(), files = target();
+        write(game, "Data/main.pak", "the game");
+        String before = tree(game);
+        String[][] sent = {{"Island/Maps/two.map", "map"}, {"Island/Maps/Deep/three.map", "map"}, {"Island/Bin/main.u", "code"}, {"Island/Bin/Default.ini", "default"},
+            {"Island/Bin/User.ini", "Steam's"}, {"Island/Music/a.ogg", "music"}, {"languages/de/Bin/Text.int", "Wort"}};
+        for (String[] f : sent) write(files, f[0], f[1]);
+        SteamVoices.place(files, game, v.packs);
+        check(SteamVoices.ids(v.there(game)).toString().equals("[island, de]") && !new File(files, "Island/Maps").exists(), "an add-on and a language are there");
+        write(game, "ISLAND/Saves/1.sav", "saved");
+        write(game, "Island/Bin/User.ini", "the player's");
+        write(game, "Island/Bin/Log.txt", "the game's");
+        check(SteamVoices.size(game, v.packs) == 3 + 3 + 4 + 7 + 5 + 4 + 10, "the player's files do not count: " + SteamVoices.size(game, v.packs));
+        SteamVoices.remove(game, v.packs);
+        File saved = new File(game, "Island/Saves/1.sav"), user = new File(game, "Island/Bin/User.ini");
+        check(v.there(game).isEmpty() && saved.isFile() && user.isFile() && !new File(game, "languages").exists() && !new File(game, "Island/Music").exists()
+            && new File(game, "Island/Bin").list().length == 1 && new File(game, "Island").list().length == 2 && !SteamVoices.untidy(game),
+            "an add-on goes, the player's files in it stay: " + tree(game));
+        final String kept = tree(game);
+        for (String[] f : sent) write(files, f[0], f[1]);
+        write(game, "island/maps/two.map", "an old one");   /* half an add-on, from the player's folder */
+        SteamVoices.place(files, game, v.packs.subList(0, 1));
+        check(v.there(game).size() == 1 && new String(Files.readAllBytes(user.toPath()), StandardCharsets.UTF_8).equals("the player's") && saved.isFile()
+            && new String(Files.readAllBytes(new File(game, "Island/Maps/two.map").toPath()), StandardCharsets.UTF_8).equals("map"), "it comes back around them: " + tree(game));
+
+        /* the app ends while it is deleted */
+        File old = new File(game.getPath() + ".voices.old");
+        check(old.mkdirs() && new File(old, "island.leaves").createNewFile() && new File(game, "Island/Maps").renameTo(new File(old, "0")), "half of it has left");
+        check(v.there(game).isEmpty() && SteamVoices.untidy(game), "then it is not there any more");
+        SteamVoices.tidy(game, v.packs);
+        check(tree(game).equals(kept) && !old.exists(), "and the next start ends it: " + tree(game));
+        SteamVoices.remove(game, v.packs);
+        check(tree(game).equals(kept), "deleting what is not there changes nothing");
+        check(saved.delete() && user.delete(), "without anything of the player's");
+        SteamVoices.remove(game, v.packs);
+        check(tree(game).equals(before) && !new File(game, "Island").exists(), "nothing is left of it");
     }
 
     private static Server server(String type, String host, Server.ConnectionProtocol protocol, int port, int... apps) {

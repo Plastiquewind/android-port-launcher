@@ -258,6 +258,30 @@ def tool_checks(folder):
     packs = lambda change: speaks({"packs": [voices["packs"][1], dict(french, **change)]})
     launcher.validate(speaks({}))
     launcher.validate(dict(speaks({}), app=dict(spec["app"], steam=dict(tested, voices=voices, tested={"481": "1", "483": "2"}))))
+    addon = {"id": "island", "title": "The Island", "addon": True, "depots": [482, 484], "path": "GameData/Island/", "size": 1000,
+             "required": ["GameData/Island/Maps/"], "keep": ["GameData/Island/Saves/"]}
+    german = {"id": "DE", "title": "Deutsch", "depots": [483, 485], "path": "GameData/Languages/German/", "moved": True, "size": 1000}
+    extras = {"part": depot_part, "base": "English", "button": {"en": "The Island and languages…"}, "size": 5000, "option": "voice_language",
+              "packs": [addon, german]}
+    more = lambda change, **steam: dict(spoken, app=dict(spec["app"], steam=dict(tested, extras=dict(extras, **change),
+                                        **dict({"licences": {"490": [482, 484, 485]}, "saves": False}, **steam))))
+    island = lambda change: more({"packs": [dict(addon, **change), german]})
+    launcher.validate(more({}))
+    launcher.validate(more({}, licences={}, saves="userdata/SteamCloud"))
+    for wrong, why in ((more({}, voices=voices), "extras beside voices"), (more({"button": ""}), "extras without a button"),
+                       (more({"size": 0}), "extras without the game's size"), (more({}, licences={"480": [482]}), "the game as its own add-on"),
+                       (more({}, licences={"490": [481]}), "an add-on's licence for the game's depot"),
+                       (more({}, licences={"490": [482], "491": [482]}), "a depot with two licences"),
+                       (more({"packs": [addon, dict(german, id="IT")]}), "a language the option does not know"),
+                       (island({"keep": ["GameData/Saves/"]}), "saved games outside the add-on"), (island({"required": []}), "an add-on with saved games that is never complete"),
+                       (island({"addon": 1}), "addon that is not true or false"), (island({"moved": True}), "a moved folder with saved games"),
+                       (dict(spec, app=dict(spec["app"], steam={"appId": 480, "saves": False})), "a Steam card without any use"),
+                       (speaks({"packs": [dict(french, addon=True)]}), "an add-on among voices")):
+        try:
+            launcher.validate(wrong)
+            raise AssertionError(why + " must be refused")
+        except launcher.SpecError:
+            pass
     for wrong, why in ((speaks({"part": "nothing"}), "voices of an unknown part"), (speaks({"base": ""}), "voices without the game's own"),
                        (speaks({"option": "nothing"}), "voices of an unknown option"), (speaks({"packs": []}), "no voices to choose from"),
                        (speaks({"pack": 1}), "an unknown voices setting"), (packs({"id": "IT"}), "voices the option does not know"),

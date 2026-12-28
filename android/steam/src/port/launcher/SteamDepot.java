@@ -86,8 +86,9 @@ final class SteamDepot {
         return ids;
     }
 
-    /** Blocks; the account must own the app (SteamSession.owns). depots, adding: as choose() has them. */
-    static Plan ask(SteamSession session, int app, Map<Integer, List<String>> depots, Spec.Part part, boolean adding) throws IOException, InterruptedException {
+    /** Blocks; the account must have the licences of the depots (SteamSession.licences). depots, moved, musts, adding: as choose() has them. */
+    static Plan ask(SteamSession session, int app, Map<Integer, List<String>> depots, Map<Integer, String> moved, List<String> musts,
+                    Spec.Part part, boolean adding) throws IOException, InterruptedException {
         KeyValue info = info(session, app);
         SteamApps apps = session.client().getHandler(SteamApps.class);
         SteamContent content = session.client().getHandler(SteamContent.class);
@@ -113,7 +114,9 @@ final class SteamDepot {
             keys.add(new Download.Depot(depot, key.getDepotKey()));
             plan.manifests.put(depot, id);
         }
-        choose(plan, manifests, keys, new ArrayList<>(depots.values()), part, adding);
+        List<String> to = new ArrayList<>();
+        for (int depot : depots.keySet()) to.add(moved.get(depot));
+        choose(plan, manifests, keys, new ArrayList<>(depots.values()), to, musts, part, adding);
         return plan;
     }
 
@@ -175,15 +178,24 @@ final class SteamDepot {
      *  file replaces an earlier one's, and a folder spelled in two ways becomes one: Windows sees no difference, Android does. */
     static void choose(Plan plan, List<DepotManifest> manifests, List<Download.Depot> keys, List<List<String>> folders, Spec.Part part,
                        boolean adding) throws IOException {
+        choose(plan, manifests, keys, folders, Collections.<String>nCopies(manifests.size(), null), Collections.<String>emptyList(), part, adding);
+    }
+
+    /** moved: for each depot the folder that all its files go into (SteamVoices.moved), or null. musts: what must be among the
+     *  files beside what the part requires. */
+    static void choose(Plan plan, List<DepotManifest> manifests, List<Download.Depot> keys, List<List<String>> folders, List<String> moved,
+                       List<String> musts, Spec.Part part, boolean adding) throws IOException {
+        boolean onlyMoved = adding;
+        for (String to : moved) onlyMoved &= to != null;
         List<String> names = new ArrayList<>();
         for (int i = 0; i < manifests.size(); ++i)
             for (FileData file : manifests.get(i).getFiles()) {
                 String path = Install.relative(file.getFileName());
                 if (path == null) throw new Failure(Failure.UNSAFE, file.getFileName());
-                if (!path.isEmpty() && (adding || folders.get(i) == null))
+                if (!path.isEmpty() && moved.get(i) == null && (adding || folders.get(i) == null))
                     names.add(Download.lower(path) + (file.getFlags().contains(EDepotFileFlag.Directory) ? "/" : ""));
             }
-        String root = adding ? above(names, folders) : Install.root(names, part);
+        String root = onlyMoved ? "" : adding ? above(names, folders) : Install.root(names, part);
         if (root == null) throw new Failure(Failure.NOT_FOUND, null);
         int above = root.split("/", -1).length - 1;
         Map<String, String> spelled = new HashMap<>();
@@ -193,10 +205,18 @@ final class SteamDepot {
             for (FileData file : manifests.get(i).getFiles()) {
                 String path = Install.relative(file.getFileName());
                 if (path.isEmpty() || file.getFlags().contains(EDepotFileFlag.Directory) || file.getFlags().contains(EDepotFileFlag.Symlink)) continue;
+                String to = moved.get(i);
+                if (to != null) {
+                    if (!Install.wanted(path, part.needed)) continue;
+                    path = spell(to + path, spelled);
+                    files.put(path, file);
+                    from.put(path, keys.get(i));
+                    continue;
+                }
                 path = spell(path, spelled);   /* files that are not wanted have a say too, so that a folder's name never depends on the choice */
                 if (!Download.lower(path).startsWith(root)) continue;
                 path = Install.strip(path, above);
-                if (path.isEmpty() || !(folders.get(i) == null ? Install.wanted(path, part.needed) : below(path, folders.get(i)))) continue;
+                if (path.isEmpty() || !Install.wanted(path, part.needed) || folders.get(i) != null && !below(path, folders.get(i))) continue;
                 files.put(path, file);
                 from.put(path, keys.get(i));
             }
@@ -214,10 +234,10 @@ final class SteamDepot {
             plan.size += file.getTotalSize();
         }
         /* Files, not only names of folders: the launcher would miss them in the finished game. */
-        List<String> musts = new ArrayList<>();
-        if (!adding) musts.addAll(part.required);
-        for (List<String> of : folders) if (of != null) musts.addAll(of);
-        for (String required : musts) {
+        List<String> all = new ArrayList<>(musts);
+        if (!adding) all.addAll(part.required);
+        for (List<String> of : folders) if (of != null) all.addAll(of);
+        for (String required : all) {
             String want = Download.lower(required);
             boolean found = false;
             for (Download.Item item : plan.items)

@@ -211,22 +211,38 @@ final class SteamDownload extends Work.Job {
         Map<Integer, List<String>> depots(JSONObject steam) {
             return SteamVoices.depots(adding ? Collections.<Integer>emptyList() : SteamDepot.depots(steam, distribution.id, part.id), voices);
         }
+
+        /** Takes out the depots that the account has no licence for, where the pack is of use without them. */
+        void licensed(JSONObject steam, Map<Integer, Boolean> has, Map<Integer, List<String>> depots) throws IOException {
+            for (SteamVoices.Pack pack : voices) {
+                Boolean licensed = SteamVoices.licensed(steam, pack, has);
+                if (Boolean.FALSE.equals(licensed)) throw new NoAccess(Record.NOT_OWNED, pack.id);
+                for (int depot : pack.depots) {
+                    Boolean one = has.get(SteamVoices.licence(steam, depot));
+                    if (one == null) throw new IOException("Steam's licence answer is incomplete");
+                    if (!one) depots.remove(depot);
+                }
+            }
+        }
     }
 
-    /** One question to Steam about the game: signs in with the kept sign-in, looks for the licence and asks for the files. */
+    /** One question to Steam about the game: signs in with the kept sign-in, looks for the licences and asks for the files. */
     static final class Question {
         private final Context context;
         private final int app;
         private final Map<Integer, List<String>> depots;
         private final Goal goal;
+        private final JSONObject steam;
         private SteamSession session;
         private boolean stopped;
 
+        /** Without a goal only the licences are asked for. */
         Question(Context context, int app, JSONObject steam, Goal goal) {
             this.context = context.getApplicationContext();
             this.app = app;
             this.goal = goal;
-            depots = goal.depots(steam);
+            this.steam = steam;
+            depots = goal == null ? null : goal.depots(steam);
         }
 
         /** Blocks. Failure and NoAccess are final, any other IOException means that Steam did not answer. */
@@ -252,10 +268,15 @@ final class SteamDownload extends Work.Job {
                     account.region(opened.region());
                     account.id(opened.accountId());
                     String name = opened.displayName();
-                    boolean owns = opened.owns(app);
+                    Map<Integer, Boolean> has = opened.licences(SteamVoices.licences(steam));
+                    Boolean owns = has.get(app);
+                    if (owns == null) throw new IOException("Steam's licence answer is incomplete");
                     account.answered(name, owns);
+                    account.licences(has);
                     if (!owns) throw new NoAccess(Record.NOT_OWNED);
-                    return SteamDepot.ask(opened, app, depots, goal.part, goal.adding);
+                    if (goal == null) return null;
+                    goal.licensed(steam, has, depots);
+                    return SteamDepot.ask(opened, app, depots, SteamVoices.moved(goal.voices), SteamVoices.musts(goal.voices), goal.part, goal.adding);
                 } finally { opened.close(); }
             } finally { SteamSession.leave(); }
         }
@@ -614,6 +635,6 @@ final class SteamDownload extends Work.Job {
     @Override void act() { end(Record.Mode.PAUSED); }
     @Override void timeUp() { end(Record.Mode.RUNNING); }
     @Override String[] ended(Context context) {
-        return new String[] {SteamTexts.t(context, goal.adding ? SteamTexts.VOICES_READY : SteamTexts.GAME_READY), SteamTexts.t(context, SteamTexts.TAP_TO_OPEN)};
+        return new String[] {SteamTexts.t(context, goal.adding ? steam.has("extras") ? SteamTexts.EXTRAS_READY : SteamTexts.VOICES_READY : SteamTexts.GAME_READY), SteamTexts.t(context, SteamTexts.TAP_TO_OPEN)};
     }
 }

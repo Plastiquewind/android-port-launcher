@@ -26,6 +26,7 @@ import java.util.zip.ZipInputStream;
 import javax.crypto.Cipher;
 import javax.crypto.spec.IvParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
+import org.tukaani.xz.LZMAInputStream;
 
 /** Fetches a game's files in pieces of about a megabyte from Steam's content servers. Everything goes into
  *  "&lt;target&gt;.download" beside the target, which replaces the target only when every piece is there, so an unfinished
@@ -556,15 +557,27 @@ class Download {
             rest.init(Cipher.DECRYPT_MODE, key, new IvParameterSpec(first.doFinal(raw, 0, 16)));
             plain = rest.doFinal(raw, 16, raw.length - 16);
         } catch (GeneralSecurityException e) { throw new BadPiece("a piece cannot be decrypted"); }
-        if (starts(plain, "VSZa")) throw new Failure(Failure.METHOD, "Zstandard");
-        if (starts(plain, "VZa")) throw new Failure(Failure.METHOD, "LZMA");
-        if (!starts(plain, "PK\3\4")) throw new BadPiece("a piece in an unknown form");
         byte[] data = new byte[p.size];
         int at = 0;
-        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(plain))) {
-            if (zip.getNextEntry() == null) throw new BadPiece("a piece in an unknown form");
-            for (int n; at < data.length && (n = zip.read(data, at, data.length - at)) > 0; ) at += n;
-        } catch (IOException e) { throw new BadPiece("a piece cannot be unpacked"); }
+        try {
+            if (starts(plain, "VSZa")) {   /* and a checksum; behind it that again, the size and "zsv" */
+                if (plain.length < 23) throw new BadPiece("a piece is too short");
+                at = Zstandard.unpack(plain, 8, plain.length - 15, data);
+            } else if (starts(plain, "VZa")) {   /* a checksum or a time, then LZMA's own properties; behind it a checksum, the size and "zv" */
+                if (plain.length < 22) throw new BadPiece("a piece is too short");
+                int window = 0;
+                for (int i = 0; i < 4; ++i) window |= (plain[8 + i] & 255) << 8 * i;
+                try (LZMAInputStream lzma = new LZMAInputStream(new ByteArrayInputStream(plain, 12, plain.length - 22), p.size, plain[7], window)) {
+                    for (int n; at < data.length && (n = lzma.read(data, at, data.length - at)) > 0; ) at += n;
+                }
+            } else if (starts(plain, "PK\3\4")) {
+                try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(plain))) {
+                    if (zip.getNextEntry() == null) throw new BadPiece("a piece in an unknown form");
+                    for (int n; at < data.length && (n = zip.read(data, at, data.length - at)) > 0; ) at += n;
+                }
+            } else throw new BadPiece("a piece in an unknown form");
+        } catch (BadPiece known) { throw known; }
+        catch (IOException | IllegalArgumentException e) { throw new BadPiece("a piece cannot be unpacked"); }
         if (at != data.length || !hex(sha().digest(data)).equals(p.sha)) throw new BadPiece("a piece does not match its checksum");
         return data;
     }

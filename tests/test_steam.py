@@ -43,8 +43,12 @@ def check(root, folder, android_jar, java_tool):
     path = os.pathsep.join(map(str, [android_jar, *jars]))
     subprocess.run([java_tool("javac"), "--release", "8", "-Xlint:-options", "-encoding", "UTF-8", "-cp", path, "-d", str(classes),
                     *map(str, sources)], check=True)
+    json_classes = folder / "json-classes"   # android.jar has only the outside of org.json
+    json_classes.mkdir()
+    subprocess.run([java_tool("javac"), "--release", "8", "-Xlint:-options", "-encoding", "UTF-8", "-d", str(json_classes),
+                    *map(str, sorted((root / "tests/json").rglob("*.java")))], check=True)
     state = folder / "steam-state"
     state.mkdir()
-    result = subprocess.run([java_tool("java"), "-cp", os.pathsep.join([str(classes), *map(str, jars), str(android_jar)]),
+    result = subprocess.run([java_tool("java"), "-cp", os.pathsep.join([str(json_classes), str(classes), *map(str, jars), str(android_jar)]),
                              "port.launcher.SteamSelfcheck", str(state)])
     return result.returncode == 0
