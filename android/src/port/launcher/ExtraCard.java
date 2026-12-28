@@ -37,6 +37,10 @@ abstract class ExtraCard {
     View filesMore(Spec.Distribution d, boolean idle) { return null; }
     /** Why a value of a choice option cannot be chosen, in a word or two, such as a language that is not on the device; null: it can. */
     String missing(Spec.Distribution d, Spec.Option o, String value) { return null; }
+    /** The value that counts when the one chosen is missing: the option's default, or another. */
+    String instead(Spec.Distribution d, Spec.Option o) { return o.value; }
+    /** A small file of the part that the card reads; one in a ZIP that stays packed is laid out for it. null: none. */
+    String reads(Spec.Distribution d, Spec.Part p) { return null; }
     /** Several times a second while a job with a card of its own runs. */
     void tick() { }
     /** The launcher is in front, has looked at the files and does nothing else. */

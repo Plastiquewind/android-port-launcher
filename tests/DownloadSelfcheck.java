@@ -838,7 +838,7 @@ final class DownloadSelfcheck {
 
     /** An add-on with its own licence and the player's saved games, and a language that lies beside the game's files. */
     private static void extras() throws Exception {
-        JSONObject steam = new JSONObject(("{'appId': 480, 'licences': {'490': [3, 4, 6]}, 'extras': {'part': 'game', 'base': 'English', 'button': 'More', 'size': 9, 'packs': ["
+        JSONObject steam = new JSONObject(("{'appId': 480, 'licences': {'490': [3, 4, 6]}, 'extras': {'part': 'game', 'base': 'English', 'button': 'More', 'size': 9, 'own': {'file': 'Bin/Version.ini', 'key': 'Country', 'values': {'GER': 'de'}}, 'packs': ["
             + "{'id': 'island', 'title': 'Island', 'addon': true, 'depots': [3, 4], 'path': 'Island/', 'required': ['Island/Bin/main.u', 'Island/Maps/'],"
             + " 'keep': ['Island/Saves/', 'Island/Bin/User.ini'], 'size': 5},"
             + "{'id': 'de', 'title': 'Deutsch', 'depots': [5, 6], 'path': 'languages/de/', 'moved': true, 'size': 6}]}}").replace('\'', '"'));
@@ -886,6 +886,16 @@ final class DownloadSelfcheck {
         try { SteamDepot.choose(new SteamDepot.Plan(), Arrays.asList(manifest(file("Island\\Bin\\main.u", 5))), keys.subList(1, 2), Arrays.asList(below), to.subList(1, 2), SteamVoices.musts(v.packs.subList(0, 1)), part, true); }
         catch (Failure f) { code = f.code; }
         check(code == Failure.NOT_FOUND, "an add-on without what it requires is refused");
+
+        /* the language of the game's own files */
+        File copy = target();
+        check(v.own(null) == null && v.own(copy) == null && SteamVoices.of(new JSONObject("{\"voices\": {\"part\": \"game\"}}"), "main", "game").own(copy) == null, "no word of a language");
+        write(copy, "bin/version.ini", "[Game]\r\nTitle=X\r\ncountry=GER\r\nMore=\r\n");
+        check("de".equals(v.own(copy)), "a German copy of a PC game");
+        Files.write(new File(copy, "bin/version.ini").toPath(), "\uFEFF[Game]\nCountry=GER \n".getBytes(StandardCharsets.UTF_16LE));
+        check("de".equals(v.own(copy)), "the same in UTF-16");
+        write(copy, "bin/version.ini", "Country=USA\nOldCountry=GER\n");
+        check(v.own(copy) == null, "the base, or a country that nobody knows");
 
         /* on the device */
         File game = target(), files = target();

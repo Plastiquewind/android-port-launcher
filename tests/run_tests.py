@@ -268,8 +268,11 @@ def tool_checks(folder):
     island = lambda change: more({"packs": [dict(addon, **change), german]})
     launcher.validate(more({}))
     launcher.validate(more({}, licences={}, saves="userdata/SteamCloud"))
+    own = {"file": "Bin/Version.ini", "key": "Country", "values": {"GER": "DE"}}
+    launcher.validate(more({"own": own}))
     for wrong, why in ((more({}, voices=voices), "extras beside voices"), (more({"button": ""}), "extras without a button"),
-                       (more({"size": 0}), "extras without the game's size"), (more({}, licences={"480": [482]}), "the game as its own add-on"),
+                       (more({"size": 0}), "extras without the game's size"), (more({"own": dict(own, values={"GER": "island"})}), "an add-on as the game's language"),
+                       (more({"own": dict(own, file="Bin/")}), "a folder that names the language"), (more({"own": {"file": "a"}}), "own without its key"), (more({}, licences={"480": [482]}), "the game as its own add-on"),
                        (more({}, licences={"490": [481]}), "an add-on's licence for the game's depot"),
                        (more({}, licences={"490": [482], "491": [482]}), "a depot with two licences"),
                        (more({"packs": [addon, dict(german, id="IT")]}), "a language the option does not know"),

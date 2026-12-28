@@ -32,8 +32,9 @@ final class SteamTexts {
         EXTRAS_WHICH = 125, EXTRAS_LANGUAGES = 126, EXTRAS_ADDON = 127, EXTRAS_NOT_OWNED = 128, EXTRAS_ASK = 129,
         EXTRAS_WHY = 130, EXTRAS_DELETE = 131, EXTRAS_DELETE_WHY = 132, EXTRAS_SAVES_STAY = 133, EXTRAS_AGAIN = 134,
         EXTRAS_READY = 135, EXTRAS_VERSION = 136, EXTRAS_UNUSABLE = 137, NOT_HERE = 138, ASKING_LIBRARY = 139,
-        STEAM = 140, STEAM_PITCH = 141, STEAM_NOT_OWNED = 142, STEAM_ENDED_WHY = 143, STEAM_SIGN_OUT_WHY = 144;
-    static final int LAST = STEAM_SIGN_OUT_WHY;
+        STEAM = 140, STEAM_PITCH = 141, STEAM_NOT_OWNED = 142, STEAM_ENDED_WHY = 143, STEAM_SIGN_OUT_WHY = 144,
+        ONLY_BASE = 145;
+    static final int LAST = ONLY_BASE;
 
     static final String[][] TEXTS = {
         {"Steam Cloud", "Steam Cloud", "Steam Cloud", "Steam Cloud"},
@@ -410,6 +411,7 @@ final class SteamTexts {
             "Вход будет удалён с этого устройства. Игра и сохранения останутся.",
             "Die Anmeldung wird von diesem Gerät gelöscht. Das Spiel und deine Spielstände bleiben.",
             "Dane logowania zostaną usunięte z tego urządzenia. Gra i zapisy pozostaną."},
+        {"only with the %s game", "только с игрой: %s", "nur mit dem Spiel in: %s", "tylko z grą: %s"},
     };
 
     private SteamTexts() { }

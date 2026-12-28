@@ -154,15 +154,35 @@ final class SteamDownloadCard {
         return null;
     }
 
-    /** ExtraCard.missing: a language that is not in the game's folder. */
+    /** ExtraCard.instead: the language of the game's own files. */
+    String instead(Spec.Distribution d, Spec.Option o) {
+        for (Spec.Part p : d.parts) {
+            SteamVoices voices = voices(d, p);
+            String own = voices == null || !voices.extras || !o.key.equals(voices.option) ? null : voices.own(game(d, p));
+            if (own != null && o.choices.contains(own)) return own;
+        }
+        return o.value;
+    }
+
+    String reads(Spec.Distribution d, Spec.Part p) {
+        SteamVoices voices = voices(d, p);
+        return voices == null ? null : voices.ownFile;
+    }
+
+    /** ExtraCard.missing: a language that is not in the game's folder, or cannot be laid over the one the game itself has. */
     String missing(Spec.Distribution d, Spec.Option o, String value) {
         for (Spec.Part p : d.parts) {
             SteamVoices voices = voices(d, p);
             if (voices == null || !voices.extras || !o.key.equals(voices.option)) continue;
+            String own = voices.own(game(d, p));
+            if (own != null) return value.equals(own) ? null : value.equals(o.value) ? t(SteamTexts.NOT_HERE) : onlyBase(voices);
+            if (value.equals(o.value)) return null;
             for (SteamVoices.Pack pack : voices.packs) if (pack.id.equals(value) && !SteamVoices.there(game(d, p), pack)) return t(SteamTexts.NOT_HERE);
         }
         return null;
     }
+
+    private String onlyBase(SteamVoices voices) { return fmt(SteamTexts.ONLY_BASE, Texts.of(launcher, voices.base)); }
 
     private void begin(Spec.Distribution d, Spec.Part p) {
         if (!launcher.idle() || !launcher.filesAllowed()) return;
@@ -224,6 +244,9 @@ final class SteamDownloadCard {
         /* The whole of what the player owns, except the languages. */
         if (!kept && game == null && voices.extras) for (SteamVoices.Pack pack : voices.packs)
             if (pack.addon && Boolean.TRUE.equals(SteamVoices.licensed(steam, pack, has))) chosen.add(pack.id);
+        String own = voices.own(game);
+        SteamVoices.Pack self = null;
+        for (SteamVoices.Pack pack : voices.packs) if (pack.id.equals(own)) self = pack;
         LinearLayout box = column();
         String note = game == null ? Texts.of(launcher, voices.note) : "";
         if (!note.isEmpty()) box.addView(ui.label(note, 15, 0xDDFFFFFF));
@@ -236,7 +259,13 @@ final class SteamDownloadCard {
             if (!languages && !pack.addon) {   /* the languages come after the add-ons */
                 languages = true;
                 box.addView(ui.heading(t(SteamTexts.EXTRAS_LANGUAGES)));
-                voice(box, Texts.of(launcher, voices.base), t(SteamTexts.ALWAYS), true, null);
+                if (self == null) voice(box, Texts.of(launcher, voices.base), t(SteamTexts.ALWAYS), true, null);
+                else voice(box, Texts.of(launcher, self.title), t(SteamTexts.HERE), true, null);
+            }
+            if (self != null && !pack.addon && !here) {   /* what is there can still be deleted */
+                chosen.remove(pack.id);
+                if (pack != self) voice(box, Texts.of(launcher, pack.title), onlyBase(voices), false, null);
+                continue;
             }
             if (!here && Boolean.FALSE.equals(SteamVoices.licensed(steam, pack, has))) {
                 chosen.remove(pack.id);

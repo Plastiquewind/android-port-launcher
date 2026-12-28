@@ -1248,6 +1248,7 @@ public final class LauncherActivity extends Activity {
         final Zip zip;
         final Install.ArchivePart part;
         final File index, sidecar;
+        final String reads;
         final Runnable record;
 
         MountJob(Zip zip, Install.ArchivePart part, File index, File sidecar, Runnable record) {
@@ -1257,6 +1258,7 @@ public final class LauncherActivity extends Activity {
             this.index = index;
             this.sidecar = sidecar;
             this.record = record;
+            reads = steam == null ? null : steam.reads(part.distribution, part.part);
             total = part.compressed;
         }
 
@@ -1266,7 +1268,7 @@ public final class LauncherActivity extends Activity {
                 if (sidecar.exists()) Install.delete(sidecar);
                 byte[] buffer = new byte[1 << 20];
                 for (StoredArchive.Item item : plan.items) {
-                    if (item.stored()) continue;
+                    if (item.stored() && !item.path.equalsIgnoreCase(reads)) continue;
                     file = item.path;
                     File out = new File(sidecar, item.path);
                     if (!out.getParentFile().isDirectory() && !out.getParentFile().mkdirs()) throw new Failure(Failure.READ_ONLY, out.getParent());
@@ -1565,7 +1567,7 @@ public final class LauncherActivity extends Activity {
                     /* A long list folds into one field that opens it as a dialog. */
                     int saved = Math.max(0, o.choices.indexOf(value));
                     /* One that is missing is not what the game starts with. */
-                    int current = missing(o, saved) == null ? saved : Math.max(0, o.choices.indexOf(o.value));
+                    int current = missing(o, saved) == null ? saved : Math.max(0, o.choices.indexOf(instead(o)));
                     block.addView(ui.choice(Texts.of(this, o.choiceTitles.get(current)) + "  ▾", null, true, true,
                         () -> chooseOption(o, key, current)));
                     continue;
@@ -1573,7 +1575,7 @@ public final class LauncherActivity extends Activity {
                 for (int i = 0; i < o.choices.size(); ++i) {
                     String choice = o.choices.get(i), missing = missing(o, i);
                     boolean chosen = choice.equals(value) && missing == null
-                        || choice.equals(o.value) && o.choices.contains(value) && missing(o, o.choices.indexOf(value)) != null;
+                        || choice.equals(instead(o)) && o.choices.contains(value) && missing(o, o.choices.indexOf(value)) != null;
                     block.addView(ui.choice(Texts.of(this, o.choiceTitles.get(i)), missing, chosen, missing == null, missing != null ? null : () -> {
                         State.put(this, State.CHOICES, key, choice);
                         refresh(Texts.OPTIONS);
@@ -1632,10 +1634,11 @@ public final class LauncherActivity extends Activity {
         ui.show(dialog.setNegativeButton(Texts.t(this, Texts.CANCEL), null));
     }
 
-    /** What keeps a value from being chosen (ExtraCard.missing); never the option's default. */
+    private String instead(Spec.Option o) { return steam == null ? o.value : steam.instead(selected, o); }
+
+    /** What keeps a value from being chosen (ExtraCard.missing). */
     private String missing(Spec.Option o, int at) {
-        String value = o.choices.get(at);
-        return steam == null || value.equals(o.value) ? null : steam.missing(selected, o, value);
+        return steam == null ? null : steam.missing(selected, o, o.choices.get(at));
     }
 
     private void editText(Spec.Option o, String key, String value) {

@@ -63,7 +63,7 @@ def validate_voices(spec, voices, depots, need, extras=False):
     need(isinstance(voices, dict), f"{where} must be an object")
     if not isinstance(voices, dict):
         return set()
-    unknown = set(voices) - ({"part", "base", "option", "packs", "button", "size"} if extras else {"part", "base", "note", "option", "packs"})
+    unknown = set(voices) - ({"part", "base", "option", "packs", "button", "size", "own"} if extras else {"part", "base", "note", "option", "packs"})
     if extras:
         need(text_ok(voices.get("button")), f"{where}.button must be the words of the button for a game that is there")
         need(type(voices.get("size")) is int and voices["size"] > 0, f"{where}.size must be the game's bytes on the device without any pack")
@@ -80,6 +80,13 @@ def validate_voices(spec, voices, depots, need, extras=False):
     parts = [p for d in spec.get("distributions", []) for p in d.get("parts", []) if part in (p.get("id"), f"{d.get('id')}/{p.get('id')}")]
     packs = voices.get("packs")
     need(isinstance(packs, list) and packs and all(isinstance(p, dict) for p in packs), f"{where}.packs must list the voices to choose from")
+    own = voices.get("own")
+    if extras and own is not None:
+        good = isinstance(own, dict) and set(own) == {"file", "key", "values"} and isinstance(own["values"], dict) and own["values"]
+        need(good and all(isinstance(own[k], str) and own[k] for k in ("file", "key")) and not own["file"].endswith("/"),
+             f"{where}.own must hold file (a file of the game), key and values (each value of the key with the id of its language)")
+        languages = {p.get("id") for p in packs if isinstance(p, dict) and not p.get("addon")} if isinstance(packs, list) else set()
+        need(not good or all(isinstance(v, str) and v in languages for v in own["values"].values()), f"{where}.own.values must name languages of packs")
     ids, paths, named = [], [], set()
     for pack in packs if isinstance(packs, list) and all(isinstance(p, dict) for p in packs) else ():
         name = pack.get("id")

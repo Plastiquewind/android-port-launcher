@@ -2,6 +2,8 @@ package port.launcher;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -57,6 +59,10 @@ final class SteamVoices {
     boolean extras;
     Object button;
     long size;
+    /** The game's own file that names its language, and the key in it; null: it is always the base. */
+    String ownFile, ownKey;
+    /** Its values, each with the id of the pack that means the same language. */
+    final Map<String, String> ownValues = new HashMap<>();
     final List<Pack> packs = new ArrayList<>();
 
     SteamVoices(Object base, Object note, String option) {
@@ -69,6 +75,12 @@ final class SteamVoices {
         this(json.opt("base"), json.opt("note"), json.optString("option", ""));
         button = json.opt("button");
         size = json.optLong("size");
+        JSONObject own = json.optJSONObject("own"), values = own == null ? null : own.optJSONObject("values");
+        if (values != null) {
+            ownFile = own.optString("file");
+            ownKey = own.optString("key");
+            for (Iterator<String> i = values.keys(); i.hasNext(); ) { String value = i.next(); ownValues.put(value, values.optString(value)); }
+        }
         JSONArray all = json.optJSONArray("packs");
         if (all != null) for (int i = 0; i < all.length(); ++i) {
             JSONObject one = all.optJSONObject(i);
@@ -101,6 +113,19 @@ final class SteamVoices {
         List<Pack> picked = new ArrayList<>();
         for (Pack p : packs) if (ids.contains(p.id)) picked.add(p);
         return picked;
+    }
+
+    /** The language of the game's own files when that is not the base, as in a copy of a PC game in that language: a pack's
+     *  id. Packs of other languages would only cover a part of it. */
+    String own(File game) {
+        File file = ownFile == null || game == null ? null : Install.child(game, ownFile);
+        if (file == null || !file.isFile() || file.length() > 1 << 16) return null;
+        try {
+            String text = new String(Files.readAllBytes(file.toPath()), StandardCharsets.ISO_8859_1).replace("\0", "");   /* UTF-16 too */
+            for (String line : text.split("[\r\n]+"))
+                if (line.regionMatches(true, 0, ownKey + "=", 0, ownKey.length() + 1)) return ownValues.get(line.substring(ownKey.length() + 1).trim());
+        } catch (IOException unreadable) { /* then it is taken for the base */ }
+        return null;
     }
 
     List<Pack> there(File game) {
