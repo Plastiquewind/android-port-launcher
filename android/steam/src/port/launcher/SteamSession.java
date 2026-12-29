@@ -3,9 +3,12 @@ package port.launcher;
 import in.dragonbra.javasteam.enums.ELicenseFlags;
 import in.dragonbra.javasteam.enums.EResult;
 import in.dragonbra.javasteam.networking.steam3.ProtocolTypes;
+import in.dragonbra.javasteam.protobufs.steamclient.SteammessagesAuthSteamclient.CAuthentication_AllowedConfirmation;
+import in.dragonbra.javasteam.protobufs.steamclient.SteammessagesAuthSteamclient.EAuthSessionGuardType;
 import in.dragonbra.javasteam.steam.authentication.AuthPollResult;
 import in.dragonbra.javasteam.steam.authentication.AuthSessionDetails;
 import in.dragonbra.javasteam.steam.authentication.AuthenticationException;
+import in.dragonbra.javasteam.steam.authentication.CredentialsAuthSession;
 import in.dragonbra.javasteam.steam.authentication.QrAuthSession;
 import in.dragonbra.javasteam.steam.authentication.SteamAuthentication;
 import in.dragonbra.javasteam.steam.discovery.ServerQuality;
@@ -42,13 +45,15 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.locks.ReentrantLock;
 
-/** A connection to Steam for one player: sign-in by QR code and log-on with the token it gives. Every call blocks, so
- *  it belongs on a worker thread; close() from another thread ends a call that waits. There is no sign-in by password.
- *  The token and the account name are for the caller to keep: they are never logged and are in no message. */
+/** A connection to Steam for one player: sign-in by QR code or by password, and log-on with the token it gives. Every
+ *  call blocks, so it belongs on a worker thread; close() from another thread ends a call that waits. The token and the
+ *  account name are for the caller to keep; the password is only sent to Steam, encrypted, and kept nowhere. None of them
+ *  is ever logged or part of a message. */
 final class SteamSession implements Closeable {
     /** Receives the link to show as a QR code, again each time Steam replaces it (about twice a minute); null while
      *  there is none, because the connection was lost and a new one is being made. */
@@ -87,7 +92,7 @@ final class SteamSession implements Closeable {
 
     static void leave() { ONE.unlock(); }
 
-    private static final long PAUSE_MS = 2000L, NEXT_SERVER_MS = 200L, ENDED_MS = 1000L, REACH_MS = 45_000L;
+    private static final long PAUSE_MS = 2000L, NEXT_SERVER_MS = 200L, ENDED_MS = 1000L, REACH_MS = 45_000L, AWAY_MS = 120_000L;
 
     private static final long CLIENT_ID = new java.security.SecureRandom().nextLong() >>> 1;
     private final SteamClient client;
@@ -99,6 +104,7 @@ final class SteamSession implements Closeable {
     private volatile Future<?> waiting;
     private volatile boolean closed;
     private volatile int region;
+    private final LinkedBlockingQueue<String> guardCodes = new LinkedBlockingQueue<>();   /* entered by the player */
 
     SteamSession() { this(0); }
 
@@ -157,6 +163,78 @@ final class SteamSession implements Closeable {
             pause(deadline);
         }
         throw new TimeoutException("no approval in the Steam app");
+    }
+
+    /** Signs in with the account's name and password; the listener is told what Steam wants from the player then.
+     *  RefusedException: Steam does not take them. TimeoutException and IOException as for the QR code. */
+    Login signIn(String deviceName, String account, String password, SteamPassword.Listener listener, long timeoutMs)
+            throws IOException, InterruptedException, TimeoutException {
+        long deadline = now() + timeoutMs;
+        CredentialsAuthSession session = begin(deviceName, account, password, deadline);
+        boolean nothing = false, approval = false, appCode = false, emailCode = false;
+        for (CAuthentication_AllowedConfirmation one : session.getAllowedConfirmations()) {
+            EAuthSessionGuardType type = one.getConfirmationType();
+            nothing |= type == EAuthSessionGuardType.k_EAuthSessionGuardType_None;
+            approval |= type == EAuthSessionGuardType.k_EAuthSessionGuardType_DeviceConfirmation;
+            appCode |= type == EAuthSessionGuardType.k_EAuthSessionGuardType_DeviceCode;
+            emailCode |= type == EAuthSessionGuardType.k_EAuthSessionGuardType_EmailCode;
+        }
+        SteamPassword.Steam steam = new SteamPassword.Steam() {
+            @Override public Login poll() throws SteamPassword.AnswerException, IOException, InterruptedException {
+                AuthPollResult result = ask(session::pollAuthSessionStatus);
+                return result == null ? null : new Login(result.getAccountName(), result.getRefreshToken());
+            }
+            @Override public void send(String code, boolean email) throws SteamPassword.AnswerException, IOException, InterruptedException {
+                ask(() -> session.sendSteamGuardCode(code, email ? EAuthSessionGuardType.k_EAuthSessionGuardType_EmailCode
+                    : EAuthSessionGuardType.k_EAuthSessionGuardType_DeviceCode));
+            }
+            @Override public boolean again() throws IOException, InterruptedException {
+                client.disconnect();
+                pause(deadline);
+                return reach(deadline);
+            }
+        };
+        return SteamPassword.wait(steam, new SteamPassword.Allowed(nothing, approval, appCode, emailCode), listener, guardCodes,
+            Math.max(1000L, (long) (session.getPollingInterval() * 1000f)), left(deadline), AWAY_MS);
+    }
+
+    /** A Steam Guard code for the sign-in under way. Returns at once, on any thread. */
+    void enterCode(String code) { guardCodes.offer(code); }
+
+    private CredentialsAuthSession begin(String deviceName, String account, String password, long deadline)
+            throws IOException, InterruptedException, TimeoutException {
+        for (int attempt = 0; attempt < SIGN_IN_ATTEMPTS; ++attempt) {
+            if (attempt > 0) { client.disconnect(); pause(deadline); }
+            if (left(deadline) <= 0) throw new TimeoutException("Steam did not answer in time");
+            if (!reach(deadline)) break;
+            AuthSessionDetails details = new AuthSessionDetails();
+            details.deviceFriendlyName = deviceName;
+            details.persistentSession = true;
+            details.username = account;
+            details.password = password;
+            try { return ask(() -> new SteamAuthentication(client).beginAuthSessionViaCredentials(details)); }
+            catch (SteamPassword.AnswerException e) {
+                SteamPassword.Refusal why = SteamPassword.refusal(e.result);
+                if (why != null) throw new SteamPassword.RefusedException(why, e.result);
+            }
+        }
+        throw new IOException("Steam cannot be reached");
+    }
+
+    private interface Question<T> { Future<T> ask() throws AuthenticationException; }
+
+    /** An answer of the sign-in service, or Steam's result when it is not the one hoped for. */
+    private <T> T ask(Question<T> question) throws SteamPassword.AnswerException, IOException, InterruptedException {
+        try { return await(question.ask(), ANSWER_SECONDS * 1000L); }
+        catch (AuthenticationException e) { throw new SteamPassword.AnswerException(e.getResult()); }
+        catch (ExecutionException e) {
+            checkOpen();
+            Throwable cause = e.getCause();
+            throw new SteamPassword.AnswerException(cause instanceof AuthenticationException ? ((AuthenticationException) cause).getResult() : null);
+        } catch (CancellationException | TimeoutException lost) {
+            checkOpen();
+            throw new SteamPassword.AnswerException(null);
+        }
     }
 
     /** Logs on with a sign-in's token. Steam may send the client to another server first (TryAnotherCM). */
@@ -318,6 +396,7 @@ final class SteamSession implements Closeable {
         closed = true;   /* no return when it was: a connection begun meanwhile has to end too */
         Future<?> future = waiting;
         if (future != null) future.cancel(true);
+        guardCodes.offer("");   /* wakes a sign-in that waits for a code; its next request ends it */
         client.disconnect();
     }
 }

@@ -1,5 +1,6 @@
 package port.launcher;
 
+import in.dragonbra.javasteam.enums.EResult;
 import in.dragonbra.javasteam.steam.discovery.ServerRecord;
 import java.io.File;
 import java.io.IOException;
@@ -66,6 +67,7 @@ public final class SteamSelfcheck {
         checks += download[0];
         failures += download[1];
         crypto();
+        password();
         texts();
         record(folder);
         System.out.println("Steam: " + checks + " checks, " + failures + " failed");
@@ -225,6 +227,15 @@ public final class SteamSelfcheck {
         check(!"platform.AES".equals(merged.getService("Cipher", "AES").getClassName()), "ciphers come from the packaged provider");
         check(merged.getServices().stream().anyMatch(s -> "BKS".equals(s.getAlgorithm())), "the list names them too");
         check(merged.getService("Cipher", "RSA") != null && merged.getService("MessageDigest", "SHA-1") != null, "all that the protocol uses");
+        java.security.KeyPairGenerator pairs = java.security.KeyPairGenerator.getInstance("RSA");
+        pairs.initialize(2048);
+        java.security.KeyPair pair = pairs.generateKeyPair();
+        byte[] secret = "p\u00e4ssword".getBytes(StandardCharsets.UTF_8);
+        javax.crypto.Cipher rsa = javax.crypto.Cipher.getInstance("RSA/None/PKCS1Padding", new BouncyCastleProvider());   /* the library's name for it */
+        rsa.init(javax.crypto.Cipher.ENCRYPT_MODE, pair.getPublic());
+        byte[] sent = rsa.doFinal(secret);
+        rsa.init(javax.crypto.Cipher.DECRYPT_MODE, pair.getPrivate());
+        check(Arrays.equals(secret, rsa.doFinal(sent)), "the encryption of a password");
     }
 
     private static final List<String> NONE = Collections.emptyList();
@@ -336,6 +347,110 @@ public final class SteamSelfcheck {
         plan.packed = 180;
         check(SteamDownload.toFetch(plan, 0) == 180 && SteamDownload.toFetch(plan, 100) == 90 && SteamDownload.toFetch(plan, 200) == 0
             && SteamDownload.toFetch(null, 0) == 0, "what is still to come over the network");
+    }
+
+    /** Steam's side of a sign-in by password: each answer in turn, null for "still waiting". */
+    private static final class Script implements SteamPassword.Steam, SteamPassword.Listener {
+        final java.util.ArrayDeque<Object> polls = new java.util.ArrayDeque<>(), sends = new java.util.ArrayDeque<>();
+        final java.util.concurrent.LinkedBlockingQueue<String> codes = new java.util.concurrent.LinkedBlockingQueue<>();
+        final List<String> seen = new java.util.ArrayList<>();
+        String typed;   /* the next code, entered when one is asked for */
+        static final Object WAITING = new Object();
+
+        private static SteamSession.Login next(java.util.ArrayDeque<Object> answers) throws SteamPassword.AnswerException {
+            Object answer = answers.isEmpty() ? WAITING : answers.poll();
+            if (answer instanceof SteamSession.Login) return (SteamSession.Login) answer;
+            if (answer == WAITING) return null;
+            throw new SteamPassword.AnswerException(answer == LOST ? null : (EResult) answer);
+        }
+        static final Object LOST = new Object();
+
+        @Override public SteamSession.Login poll() throws SteamPassword.AnswerException { seen.add("poll"); return next(polls); }
+        @Override public void send(String code, boolean email) throws SteamPassword.AnswerException {
+            seen.add((email ? "email " : "app ") + code);
+            next(sends);
+        }
+        int away;   /* how often there is no way to Steam */
+        @Override public boolean again() throws InterruptedException {
+            seen.add("again");
+            Thread.sleep(1L);
+            return --away < 0;
+        }
+        @Override public void onApproval(boolean code) { seen.add("approve" + (code ? " or code" : "")); }
+        @Override public void onCode(boolean email, boolean wrong) {
+            seen.add("ask " + (email ? "email" : "app") + (wrong ? " again" : ""));
+            if (typed != null) codes.add(wrong ? "RIGHT" : typed);
+        }
+
+        /** What came of it: the account, or the kind of the failure. */
+        String run(boolean nothing, boolean approval, boolean app, boolean email) throws InterruptedException {
+            try { return SteamPassword.wait(this, new SteamPassword.Allowed(nothing, approval, app, email), this, codes, 1L, 200L, 60L).account; }
+            catch (SteamPassword.RefusedException e) { return e.why.toString(); }
+            catch (java.util.concurrent.TimeoutException e) { return "late"; }
+            catch (IOException e) { return "unreachable"; }
+        }
+    }
+
+    private static void password() throws InterruptedException {
+        SteamSession.Login login = new SteamSession.Login("player", "token");
+        Script s = new Script();
+        s.polls.add(login);
+        check(s.run(true, false, false, false).equals("player") && s.seen.toString().equals("[poll]"), "password: no Steam Guard " + s.seen);
+        s = new Script();
+        Collections.addAll(s.polls, Script.WAITING, Script.WAITING, login);
+        check(s.run(false, true, true, false).equals("player") && s.seen.toString().equals("[approve or code, poll, poll, poll]"), "password: approval " + s.seen);
+        s = new Script();
+        s.typed = "WRONG";
+        Collections.addAll(s.sends, EResult.TwoFactorCodeMismatch, Script.WAITING);
+        s.polls.add(login);
+        check(s.run(false, false, true, false).equals("player") && s.seen.toString().equals("[ask app, app WRONG, ask app again, app RIGHT, poll]"), "password: wrong code " + s.seen);
+        s = new Script();
+        s.typed = "RIGHT";
+        s.polls.add(login);
+        check(s.run(false, false, false, true).equals("player") && s.seen.toString().equals("[ask email, email RIGHT, poll]"), "password: email code " + s.seen);
+        s = new Script();
+        s.typed = "RIGHT";
+        Collections.addAll(s.sends, Script.LOST, Script.WAITING);
+        s.polls.add(login);
+        check(s.run(false, false, true, false).equals("player") && s.seen.toString().equals("[ask app, app RIGHT, again, app RIGHT, poll]"), "password: a code survives a lost connection " + s.seen);
+        s = new Script();
+        s.typed = "RIGHT";
+        s.sends.add(EResult.DuplicateRequest);
+        s.polls.add(login);
+        check(s.run(false, true, true, false).equals("player"), "password: approved while a code was typed " + s.seen);
+        s = new Script();
+        Collections.addAll(s.polls, Script.LOST, Script.LOST, Script.LOST, Script.WAITING, Script.LOST, login);
+        check(s.run(false, true, false, false).equals("player"), "password: connections lost now and then " + s.seen);
+        s = new Script();
+        Collections.addAll(s.polls, Script.LOST, Script.LOST, Script.LOST, Script.LOST);
+        check(s.run(false, true, false, false).equals("unreachable"), "password: no connection " + s.seen);
+        s = new Script();
+        s.away = 10;
+        Collections.addAll(s.polls, Script.LOST, login);
+        check(s.run(false, true, false, false).equals("player") && Collections.frequency(s.seen, "again") == 11, "password: the network gone for a while " + s.seen);
+        s = new Script();
+        s.away = 1000000;
+        s.polls.add(Script.LOST);
+        check(s.run(false, true, false, false).equals("unreachable"), "password: the network gone for good");
+        s = new Script();
+        s.typed = "WRONG";
+        Collections.addAll(s.sends, EResult.InvalidParam, Script.WAITING);
+        s.polls.add(login);
+        check(s.run(false, false, true, false).equals("player") && s.seen.toString().equals("[ask app, app WRONG, ask app again, app RIGHT, poll]"), "password: a code refused in another way is sent once " + s.seen);
+        s = new Script();
+        check(s.run(false, true, false, false).equals("late"), "password: nobody approves");
+        s = new Script();
+        s.polls.add(EResult.FileNotFound);
+        check(s.run(false, true, false, false).equals("late"), "password: refused in the app");
+        s = new Script();
+        s.typed = "WRONG";
+        s.sends.add(EResult.RateLimitExceeded);
+        check(s.run(false, false, true, false).equals("TOO_MANY"), "password: too many codes");
+        check(new Script().run(false, false, false, false).equals("UNSUPPORTED"), "password: an unknown confirmation");
+        check(SteamPassword.refusal(EResult.InvalidPassword) == SteamPassword.Refusal.WRONG
+            && SteamPassword.refusal(EResult.AccountLoginDeniedThrottle) == SteamPassword.Refusal.TOO_MANY
+            && SteamPassword.refusal(EResult.ServiceUnavailable) == null && SteamPassword.refusal(null) == null
+            && SteamPassword.refusal(EResult.AccountDisabled) == SteamPassword.Refusal.OTHER, "password: Steam's refusals");
     }
 
     private static void texts() {

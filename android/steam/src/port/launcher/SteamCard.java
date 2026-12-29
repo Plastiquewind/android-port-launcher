@@ -3,24 +3,31 @@ package port.launcher;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
+import android.content.DialogInterface;
 import android.content.Intent;
-import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.GradientDrawable;
-import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextWatcher;
 import android.text.format.DateFormat;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -233,6 +240,12 @@ final class SteamCard extends ExtraCard {
             if (stopped) return false;
             result.run();
             return true;
+        }
+
+        void enterCode(String code) {
+            SteamSession open;
+            synchronized (this) { open = session; }
+            if (open != null) open.enterCode(code);
         }
 
         void stop() {
@@ -583,6 +596,12 @@ final class SteamCard extends ExtraCard {
 
     /* ------------------------------------------------------------- dialog */
 
+    private static final int[] BUTTONS = {AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_NEUTRAL};
+
+    /** BUSY: Steam is asked. APPROVAL: the player approves in the Steam app. */
+    private enum Page { QR, PASSWORD, BUSY, APPROVAL, CODE }
+
+    /** Begins with the QR code. The password is for players whose Steam app is on this device, or who have none. */
     private final class SignInDialog {
         private final FrameLayout content = new FrameLayout(activity) {
             @Override protected void onConfigurationChanged(Configuration now) {
@@ -592,16 +611,46 @@ final class SteamCard extends ExtraCard {
         };
         private final AlertDialog window;
         private final Runnable then;
+        private Page page = Page.QR;
         private String link;       /* the code on the screen; null: words in its place */
         private int words = SteamTexts.GETTING_CODE;
         private Runnable again;
+        /* The sign-in by password. The fields outlive a redraw; the password leaves its field when it is sent. */
+        private final EditText name, password, code;
+        private String fault;      /* what Steam did not accept, below the fields */
+        private boolean approvable, codeToo, email;   /* what Steam takes for this sign-in */
 
         SignInDialog(Runnable then) {
             this.then = then;
-            window = ui.dialog().setTitle(t(SteamTexts.DIALOG)).setView(content)
-                .setNegativeButton(Texts.t(activity, Texts.CANCEL), null).setPositiveButton(" ", null).create();
+            window = new AlertDialog(activity, android.R.style.Theme_Material_Dialog_Alert) {
+                @Override public void onBackPressed() {
+                    if (page == Page.PASSWORD) begin();
+                    else if (page == Page.CODE && approvable) askApproval();
+                    else super.onBackPressed();
+                }
+            };
+            window.setTitle(t(SteamTexts.DIALOG));
+            window.setView(content);
+            for (int which : BUTTONS) window.setButton(which, " ", (DialogInterface.OnClickListener) null);
+            name = field(SteamTexts.ACCOUNT_NAME, InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD, View.AUTOFILL_HINT_USERNAME);
+            password = field(SteamTexts.PASSWORD, InputType.TYPE_TEXT_VARIATION_PASSWORD, View.AUTOFILL_HINT_PASSWORD);
+            code = field(SteamTexts.GUARD_CODE, InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS, null);
+            code.setGravity(Gravity.CENTER);
+            code.setTextSize(22);
+            code.setLetterSpacing(0.3f);
+            name.setImeOptions(name.getImeOptions() | EditorInfo.IME_ACTION_NEXT);
+            for (EditText last : new EditText[] {password, code}) {
+                last.setImeOptions(last.getImeOptions() | EditorInfo.IME_ACTION_DONE);
+                last.setOnEditorActionListener((v, action, event) -> {
+                    /* The Enter key of a real keyboard comes as an event without an action. */
+                    if (action != EditorInfo.IME_ACTION_DONE && (event == null || event.getAction() != KeyEvent.ACTION_DOWN)) return false;
+                    send();
+                    return true;
+                });
+            }
             window.setCanceledOnTouchOutside(false);
             window.setOnDismissListener(d -> {
+                password.setText("");
                 if (dialog != this) return;
                 dialog = null;
                 stop();
@@ -609,33 +658,137 @@ final class SteamCard extends ExtraCard {
             });
             window.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             window.show();
-            Button cancel = window.getButton(AlertDialog.BUTTON_NEGATIVE), action = window.getButton(AlertDialog.BUTTON_POSITIVE);
-            cancel.setTextColor(ui.accent);
-            action.setTextColor(ui.accent);
-            action.setOnClickListener(v -> {   /* set here, not in the builder: the dialog stays open */
-                if (link != null) openSteam();
-                else if (again != null) again.run();
-            });
-            focus(cancel);
+            /* The platform keeps the keyboard from a dialog that has no field when it is made. */
+            window.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
+            window.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+            for (int which : BUTTONS) window.getButton(which).setTextColor(ui.accent);
+            focus(window.getButton(AlertDialog.BUTTON_NEGATIVE));
             draw();
+        }
+
+        private EditText field(int hint, int variation, String autofill) {
+            EditText field = new EditText(window.getContext());
+            field.setSingleLine(true);
+            field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS | variation);
+            field.setImeOptions(EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+            field.setTextSize(16);
+            field.setContentDescription(t(hint));
+            field.setTypeface(Typeface.DEFAULT);   /* a password's kind of field has a monospaced one */
+            field.setBackgroundTintList(ColorStateList.valueOf(ui.accent));
+            field.setSaveEnabled(false);
+            if (autofill != null) field.setAutofillHints(autofill);
+            else field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+            field.addTextChangedListener(new TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+                @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
+                @Override public void afterTextChanged(Editable s) { ready(); }
+            });
+            return field;
         }
 
         void close() { window.dismiss(); }
 
+        /** The QR code, with which every sign-in begins. */
         void begin() {
+            stop();
+            password.setText("");
+            turn(Page.QR);
             say(SteamTexts.GETTING_CODE, null);
             Task mine = task = new Task();
             mine.start(session -> {
                 SteamSession.Login login = session.signIn(device(), code -> mine.post(() -> code(code)), APPROVAL_MS);
-                /* Kept at once: a connection lost after the approval must not cost the player another scan. */
-                try { mine.keep(() -> account.save(login, "", null)); }
-                catch (IOException e) {
-                    Work.warn("steam: " + e.getMessage(), null);
-                    mine.post(() -> failed(SteamTexts.NOT_KEPT));
-                    return;
-                }
-                mine.post(this::approved);
+                keep(mine, login);
             }, error -> failed(error instanceof TimeoutException ? SteamTexts.NOT_APPROVED : SteamTexts.NO_CONNECTION));
+        }
+
+        /** Kept at once: a connection lost after the approval must not cost the player another one. */
+        private void keep(Task mine, SteamSession.Login login) {
+            try { mine.keep(() -> account.save(login, "", null)); }
+            catch (IOException e) {
+                Work.warn("steam: " + e.getMessage(), null);
+                mine.post(() -> { if (page == Page.QR) failed(SteamTexts.NOT_KEPT); else askPassword(t(SteamTexts.NOT_KEPT)); });
+                return;
+            }
+            mine.post(this::approved);
+        }
+
+        private void turn(Page next) {
+            if (page != next) hideKeyboard();
+            page = next;
+            /* What is typed here stays off screenshots, recordings and the list of recent apps. */
+            window.getWindow().setFlags(next == Page.PASSWORD || next == Page.CODE ? WindowManager.LayoutParams.FLAG_SECURE : 0,
+                WindowManager.LayoutParams.FLAG_SECURE);
+        }
+
+        /** fault: why the last attempt failed, or null. */
+        private void askPassword(String fault) {
+            stop();
+            this.fault = fault;
+            turn(Page.PASSWORD);
+            draw();
+            type(name.length() == 0 ? name : password);
+        }
+
+        private void askApproval() {
+            turn(Page.APPROVAL);
+            draw();
+            /* Not on Cancel, where a gamepad's button would throw the sign-in away. */
+            focus(window.getButton(steam() != null ? AlertDialog.BUTTON_POSITIVE : codeToo ? AlertDialog.BUTTON_NEUTRAL : AlertDialog.BUTTON_NEGATIVE));
+        }
+
+        private void askCode(boolean email, boolean wrong) {
+            this.email = email;
+            fault = wrong ? t(SteamTexts.CODE_WRONG) : null;
+            code.setText("");
+            turn(Page.CODE);
+            draw();
+            type(code);
+        }
+
+        private void send() {
+            if (page == Page.CODE) {
+                String typed = code.getText().toString().trim();
+                if (typed.isEmpty() || task == null) return;
+                task.enterCode(typed);
+                turn(Page.BUSY);
+                draw();
+                return;
+            }
+            String who = name.getText().toString().trim(), secret = password.getText().toString();
+            if (page != Page.PASSWORD || who.isEmpty() || secret.isEmpty()) return;
+            password.setText("");
+            approvable = codeToo = false;
+            turn(Page.BUSY);
+            draw();
+            Task mine = task = new Task();
+            mine.start(session -> keep(mine, session.signIn(device(), who, secret, new SteamPassword.Listener() {
+                @Override public void onApproval(boolean code) { mine.post(() -> { approvable = true; codeToo = code; askApproval(); }); }
+                @Override public void onCode(boolean email, boolean wrong) { mine.post(() -> askCode(email, wrong)); }
+            }, APPROVAL_MS)), error -> askPassword(why(error)));
+        }
+
+        private String why(Throwable error) {
+            if (error instanceof TimeoutException) return t(SteamTexts.NOT_APPROVED);
+            if (!(error instanceof SteamPassword.RefusedException)) return t(SteamTexts.NO_CONNECTION);
+            SteamPassword.RefusedException refused = (SteamPassword.RefusedException) error;
+            switch (refused.why) {
+            case WRONG: return t(SteamTexts.PASSWORD_WRONG);
+            case TOO_MANY: return t(SteamTexts.TOO_MANY);
+            case UNSUPPORTED: return t(SteamTexts.UNSUPPORTED);
+            default: return SteamTexts.fmt(activity, SteamTexts.REFUSED, refused.result);
+            }
+        }
+
+        private void type(EditText field) {
+            field.setFocusableInTouchMode(true);
+            field.requestFocus();
+            field.post(() -> {
+                if (field.getWindowToken() != null) activity.getSystemService(InputMethodManager.class).showSoftInput(field, 0);
+            });
+        }
+
+        private void hideKeyboard() {
+            activity.getSystemService(InputMethodManager.class).hideSoftInputFromWindow(content.getWindowToken(), 0);
         }
 
         /** What follows, a sync or the question about the download, also asks for the name and the licence. */
@@ -668,6 +821,15 @@ final class SteamCard extends ExtraCard {
         private void draw() {
             Configuration screen = activity.getResources().getConfiguration();
             boolean beside = screen.screenWidthDp > screen.screenHeightDp && screen.screenWidthDp >= 560;
+            /* At the top of a low screen the keyboard leaves room for the fields. */
+            window.getWindow().setGravity(beside && (page == Page.PASSWORD || page == Page.CODE) ? Gravity.TOP : Gravity.CENTER);
+            if (page != Page.QR) {
+                View typed = content.findFocus();   /* turning the device draws the page anew under the player's fingers */
+                put(words(beside));
+                buttons();
+                if (typed instanceof EditText && typed.isAttachedToWindow()) type((EditText) typed);
+                return;
+            }
             /* The title, the buttons and the margins take about 190 dp of a low screen. */
             int size = ui.dp(Math.max(150, Math.min(232, beside ? screen.screenHeightDp - 190 : screen.screenHeightDp - 380)));
             LinearLayout box = new LinearLayout(activity);
@@ -705,17 +867,104 @@ final class SteamCard extends ExtraCard {
                     box.addView(note);
                 }
             }
+            put(box);
+            buttons();
+        }
+
+        private void put(View box) {
             ScrollView scroll = new ScrollView(activity);
             scroll.setFocusable(false);
             scroll.addView(box);
             content.removeAllViews();
             content.addView(scroll);
-            Button action = window.getButton(AlertDialog.BUTTON_POSITIVE);
-            if (action == null) return;
-            boolean open = link != null && steamInstalled();
-            action.setVisibility(open || (link == null && again != null) ? View.VISIBLE : View.GONE);
-            action.setText(open ? t(SteamTexts.OPEN_APP) : words == SteamTexts.NOT_APPROVED ? t(SteamTexts.NEW_CODE)
-                : Texts.t(activity, Texts.TEX_RESCAN));
+        }
+
+        /** Every page but the QR code's. */
+        private View words(boolean beside) {
+            LinearLayout box = new LinearLayout(activity);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setPadding(ui.dp(24), ui.dp(12), ui.dp(24), 0);
+            for (EditText field : new EditText[] {name, password, code})
+                if (field.getParent() != null) ((ViewGroup) field.getParent()).removeView(field);
+            if (page == Page.PASSWORD) {
+                LinearLayout fields = new LinearLayout(activity);
+                fields.setOrientation(beside ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+                for (EditText field : new EditText[] {name, password}) {
+                    LinearLayout one = new LinearLayout(activity);
+                    one.setOrientation(LinearLayout.VERTICAL);
+                    TextView title = label(t(field == name ? SteamTexts.ACCOUNT_NAME : SteamTexts.PASSWORD), 12);
+                    title.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);   /* the field says it */
+                    one.addView(title);
+                    one.addView(field, new LinearLayout.LayoutParams(-1, -2));
+                    LinearLayout.LayoutParams place = beside ? new LinearLayout.LayoutParams(0, -2, 1) : new LinearLayout.LayoutParams(-1, -2);
+                    if (beside && field == name) place.rightMargin = ui.dp(20);
+                    fields.addView(one, place);
+                }
+                box.addView(fields);
+            } else if (page == Page.CODE) {
+                box.addView(label(t(email ? SteamTexts.CODE_EMAIL : SteamTexts.CODE_APP), 15));
+                box.addView(code, new LinearLayout.LayoutParams(-1, -2));
+            } else {
+                if (page == Page.APPROVAL) box.addView(label(t(SteamTexts.APPROVE), 15));
+                TextView state = label(t(page == Page.APPROVAL ? SteamTexts.WAITING : SteamTexts.SIGNING_IN), page == Page.APPROVAL ? 13 : 15);
+                state.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+                box.addView(state);
+            }
+            if (fault != null && (page == Page.PASSWORD || page == Page.CODE)) {
+                TextView why = ui.label(fault, 14, ui.error);
+                why.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+                box.addView(why);
+            }
+            if (page == Page.PASSWORD) {
+                TextView note = label(t(SteamTexts.PASSWORD_NOTE), 13);
+                note.setTextColor(0x99FFFFFF);
+                box.addView(note);
+            }
+            return box;
+        }
+
+        private void buttons() {
+            button(AlertDialog.BUTTON_NEGATIVE, Texts.t(activity, Texts.CANCEL), window::cancel);
+            switch (page) {
+            case QR:
+                button(AlertDialog.BUTTON_NEUTRAL, t(SteamTexts.USE_PASSWORD), () -> askPassword(null));
+                button(AlertDialog.BUTTON_POSITIVE, link != null || again == null ? null
+                    : words == SteamTexts.NOT_APPROVED ? t(SteamTexts.NEW_CODE) : Texts.t(activity, Texts.TEX_RESCAN), again);
+                break;
+            case PASSWORD:
+                button(AlertDialog.BUTTON_NEUTRAL, t(SteamTexts.QR_CODE), this::begin);
+                button(AlertDialog.BUTTON_POSITIVE, t(SteamTexts.SIGN_IN_NOW), this::send);
+                break;
+            case CODE:
+                button(AlertDialog.BUTTON_NEUTRAL, null, null);
+                button(AlertDialog.BUTTON_POSITIVE, t(SteamTexts.SIGN_IN_NOW), this::send);
+                break;
+            case APPROVAL:
+                button(AlertDialog.BUTTON_NEUTRAL, codeToo ? t(SteamTexts.ENTER_CODE) : null, () -> askCode(false, false));
+                button(AlertDialog.BUTTON_POSITIVE, steam() != null ? t(SteamTexts.OPEN_APP) : null, this::openSteam);
+                break;
+            default:
+                button(AlertDialog.BUTTON_NEUTRAL, null, null);
+                button(AlertDialog.BUTTON_POSITIVE, null, null);
+            }
+            ready();
+            if (window.getCurrentFocus() == null) focus(window.getButton(AlertDialog.BUTTON_NEGATIVE));
+        }
+
+        /** Its click is set here and not in the dialog's own way, which would close the dialog. */
+        private void button(int which, String text, Runnable click) {
+            Button button = window.getButton(which);
+            button.setVisibility(text == null ? View.GONE : View.VISIBLE);
+            button.setText(text);
+            button.setOnClickListener(v -> { if (click != null) click.run(); });
+        }
+
+        /** Sign in needs something to send. */
+        private void ready() {
+            Button send = window.getButton(AlertDialog.BUTTON_POSITIVE);
+            if (send == null) return;
+            Ui.enable(send, page == Page.PASSWORD ? name.getText().toString().trim().length() > 0 && password.length() > 0
+                : page != Page.CODE || code.getText().toString().trim().length() > 0);
         }
 
         private TextView label(String text, float size) { return ui.label(text, size, 0xDDFFFFFF); }
@@ -736,15 +985,12 @@ final class SteamCard extends ExtraCard {
             }
         }
 
-        private boolean steamInstalled() {
-            try {
-                activity.getPackageManager().getPackageInfo(STEAM_APP, 0);
-                return true;
-            } catch (PackageManager.NameNotFoundException e) { return false; }
-        }
+        private Intent steam() { return activity.getPackageManager().getLaunchIntentForPackage(STEAM_APP); }
 
+        /** Only opens it: Steam shows the waiting sign-in by itself. It takes no sign-in link from another app. */
         private void openSteam() {
-            try { activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(link)).setPackage(STEAM_APP)); }
+            Intent steam = steam();
+            try { if (steam != null) activity.startActivity(steam); }
             catch (ActivityNotFoundException | SecurityException e) { Work.warn("steam app: " + e.getClass().getSimpleName(), null); }
         }
     }

@@ -35,17 +35,22 @@ final class SteamTexts {
         STEAM = 140, STEAM_PITCH = 141, STEAM_NOT_OWNED = 142, STEAM_ENDED_WHY = 143, STEAM_SIGN_OUT_WHY = 144,
         ONLY_BASE = 145,
         /* saves of many megabytes, before the game starts */
-        FETCHING = 146;
-    static final int LAST = FETCHING;
+        FETCHING = 146,
+        /* the sign-in by password */
+        USE_PASSWORD = 147, ACCOUNT_NAME = 148, PASSWORD = 149, PASSWORD_NOTE = 150, QR_CODE = 151, SIGN_IN_NOW = 152,
+        SIGNING_IN = 153, APPROVE = 154, WAITING = 155, ENTER_CODE = 156, CODE_APP = 157, CODE_EMAIL = 158,
+        CODE_WRONG = 159, PASSWORD_WRONG = 160, TOO_MANY = 161, UNSUPPORTED = 162, GUARD_CODE = 163,
+        REFUSED = 164;
+    static final int LAST = REFUSED;
 
     static final String[][] TEXTS = {
         {"Steam Cloud", "Steam Cloud", "Steam Cloud", "Steam Cloud"},
         {"Continue your saves between PC and phone.", "Продолжайте свои сохранения на ПК и телефоне.",
             "Spielstände auf PC und Smartphone fortsetzen.", "Kontynuuj zapisy gry na PC i telefonie."},
-        {"Optional. You sign in by QR code in the Steam app; the launcher never asks for your password.",
-            "Необязательно. Вход выполняется по QR-коду в приложении Steam; лаунчер никогда не спрашивает пароль.",
-            "Optional. Die Anmeldung läuft per QR-Code in der Steam-App; der Launcher fragt nie nach deinem Passwort.",
-            "Opcjonalne. Logujesz się kodem QR w aplikacji Steam; launcher nigdy nie pyta o hasło."},
+        {"Optional. You sign in with the Steam app or with your password.",
+            "Необязательно. Войти можно через приложение Steam или по паролю.",
+            "Optional. Du meldest dich mit der Steam-App oder mit deinem Passwort an.",
+            "Opcjonalne. Logujesz się przez aplikację Steam albo hasłem."},
         {"Sign in to Steam…", "Войти в Steam…", "Bei Steam anmelden…", "Zaloguj się do Steam…"},
         {"Not affiliated with Valve.", "Не связано с Valve.", "Inoffiziell, nicht von Valve.", "Nieoficjalne, niezwiązane z Valve."},
         {"Signed in as %s", "Вход выполнен: %s", "Angemeldet als %s", "Zalogowano jako %s"},
@@ -418,6 +423,37 @@ final class SteamTexts {
             "Загрузка сохранений из Steam Cloud… %1$s из %2$s",
             "Spielstände werden aus der Steam Cloud geladen… %1$s von %2$s",
             "Pobieranie zapisów ze Steam Cloud… %1$s z %2$s"},
+        {"Use password…", "По паролю…", "Mit Passwort…", "Użyj hasła…"},
+        {"Account name", "Имя аккаунта", "Kontoname", "Nazwa konta"},
+        {"Password", "Пароль", "Passwort", "Hasło"},
+        {"Your password goes only to Steam and is not stored. The sign-in is kept encrypted on this device until you sign out.",
+            "Пароль передаётся только в Steam и не сохраняется. Вход хранится на этом устройстве в зашифрованном виде, пока вы не выйдете.",
+            "Dein Passwort geht nur an Steam und wird nicht gespeichert. Die Anmeldung bleibt verschlüsselt auf diesem Gerät, bis du dich abmeldest.",
+            "Hasło trafia tylko do Steam i nie jest zapisywane. Dane logowania są przechowywane na tym urządzeniu w postaci zaszyfrowanej, dopóki się nie wylogujesz."},
+        {"QR code", "QR-код", "QR-Code", "Kod QR"},
+        {"Sign in", "Войти", "Anmelden", "Zaloguj się"},
+        {"Signing in to Steam…", "Вход в Steam…", "Anmeldung bei Steam…", "Logowanie do Steam…"},
+        {"Approve the sign-in in the Steam app, then come back here.", "Подтвердите вход в приложении Steam и вернитесь сюда.",
+            "Bestätige die Anmeldung in der Steam-App und komm dann hierher zurück.", "Zatwierdź logowanie w aplikacji Steam, a potem wróć tutaj."},
+        {"Waiting for the approval…", "Ожидание подтверждения…", "Warten auf die Bestätigung…", "Oczekiwanie na zatwierdzenie…"},
+        {"Enter a code", "Ввести код", "Code eingeben", "Wpisz kod"},
+        {"Enter the Steam Guard code from the Steam app.", "Введите код Steam Guard из приложения Steam.",
+            "Gib den Steam-Guard-Code aus der Steam-App ein.", "Wpisz kod Steam Guard z aplikacji Steam."},
+        {"Enter the code that Steam sent to your email address.", "Введите код, который Steam отправил на вашу электронную почту.",
+            "Gib den Code ein, den Steam an deine E-Mail-Adresse geschickt hat.", "Wpisz kod, który Steam wysłał na twój adres e-mail."},
+        {"This code was not accepted.", "Код не принят.", "Dieser Code wurde nicht angenommen.", "Ten kod nie został przyjęty."},
+        {"Steam did not accept this account name or password.", "Steam не принял имя аккаунта или пароль.",
+            "Steam hat diesen Kontonamen oder dieses Passwort nicht angenommen.", "Steam nie przyjął tej nazwy konta lub hasła."},
+        {"Steam blocks sign-ins for now after too many attempts. Try again later.",
+            "Слишком много попыток: Steam временно не принимает вход. Повторите позже.",
+            "Steam sperrt Anmeldungen nach zu vielen Versuchen vorübergehend. Versuche es später erneut.",
+            "Po zbyt wielu próbach Steam tymczasowo blokuje logowanie. Spróbuj później."},
+        {"Steam asks for a confirmation that this launcher does not know. Use the QR code.",
+            "Steam требует подтверждение, которое этот лаунчер не поддерживает. Войдите по QR-коду.",
+            "Steam verlangt eine Bestätigung, die dieser Launcher nicht kennt. Nutze den QR-Code.",
+            "Steam wymaga potwierdzenia, którego ten launcher nie obsługuje. Użyj kodu QR."},
+        {"Steam Guard code", "Код Steam Guard", "Steam-Guard-Code", "Kod Steam Guard"},
+        {"Steam refused the sign-in (%s).", "Steam отклонил вход (%s).", "Steam hat die Anmeldung abgelehnt (%s).", "Steam odrzucił logowanie (%s)."},
     };
 
     private SteamTexts() { }
