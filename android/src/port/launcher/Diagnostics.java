@@ -10,17 +10,31 @@ import android.view.InputDevice;
 
 /** A report the player can copy, without device identifiers or a list of personal folders. */
 final class Diagnostics {
-    static String report(Context context, String edition, String gpu, String renderer, String textures, String error) {
+    static String report(Context context, String edition, String gpu, String renderer, String driver, String textures,
+            String error) {
         String version = "?";
         try {
             PackageInfo info = context.getPackageManager().getPackageInfo(context.getPackageName(), 0);
             version = info.versionName + " (" + (Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode) + ")";
         } catch (PackageManager.NameNotFoundException ignored) { }
         return "Package: " + context.getPackageName() + "\nVersion: " + version + "\nGame: " + edition
-            + "\nAndroid: " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")"
+            + "\nDevice: " + device(Build.MANUFACTURER, Build.MODEL) + "\nAndroid: " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")"
             + "\nABI: " + String.join(", ", Build.SUPPORTED_ABIS) + "\nGPU: " + gpu + "\nRenderer: " + renderer
-            + "\nTextures: " + textures + "\nLast error: " + (error == null || error.isEmpty() ? "none" : error)
+            + "\nDriver: " + driver + "\nTextures: " + textures + "\nLast error: " + (error == null || error.isEmpty() ? "none" : error)
             + "\nInput devices:" + inputDevices();
+    }
+
+    /** The device's maker and model, which many phones share; the maker once when the model starts with it. */
+    static String device(String maker, String model) {
+        String m = maker == null ? "" : maker.trim(), name = model == null ? "" : model.trim();
+        if (name.isEmpty()) return m.isEmpty() ? "?" : m;
+        return m.isEmpty() || name.regionMatches(true, 0, m, 0, m.length()) ? name : m + " " + name;
+    }
+
+    /** Whether the player chose a GPU driver of their own in the launcher, and which. It is used only by the
+     *  renderers that load a driver (Turnip, PanVK), whichever renderer is chosen now. */
+    static String driver(boolean own, String title) {
+        return own ? "player's own: " + title.replaceAll("\\s+", " ").trim() : "not changed by the player";
     }
 
     /** The end of the GPU line: in a port that supports only Adreno GPUs, says when this GPU is another one,

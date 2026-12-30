@@ -302,6 +302,11 @@ public final class LauncherSelfcheck {
         String mali = Diagnostics.gpuSupport(true, true, true);
         check(mali.contains("experimental") && !mali.contains("not supported"), "a Mali GPU with a PanVK renderer is experimental");
         check(Diagnostics.gpuSupport(false, true, true).isEmpty(), "a port without adrenoOnly says nothing about PanVK either");
+        check(Diagnostics.device("samsung", "SM-G991B").equals("samsung SM-G991B"), "the report names maker and model");
+        check(Diagnostics.device("Example", "EXAMPLE Phone 3").equals("EXAMPLE Phone 3"), "the maker is not named twice");
+        check(Diagnostics.device("", null).equals("?") && Diagnostics.device(null, "Phone").equals("Phone"), "a device without a maker or model");
+        check(Diagnostics.driver(false, "").equals("not changed by the player"), "the report says when the driver is the port's or the system's");
+        check(Diagnostics.driver(true, "Mesa\nPanVK 2").equals("player's own: Mesa PanVK 2"), "the player's own driver stays on one line");
         check(Texts.fmt(null, Texts.GPU_UNSUPPORTED, "Mali-G78 MP14").contains("(Mali-G78 MP14)"), "the warning names the GPU");
     }
 

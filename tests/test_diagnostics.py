@@ -43,6 +43,7 @@ public class PackageManager {
             "android/os/Build.java": '''package android.os;
 public class Build {
     public static String[] SUPPORTED_ABIS={"arm64-v8a"};
+    public static String MANUFACTURER="Example",MODEL="Phone 3";
     public static class VERSION {public static int SDK_INT=37;public static String RELEASE="17";}
 }''',
             "android/view/InputDevice.java": '''package android.view;
@@ -71,8 +72,9 @@ import android.view.InputDevice;
 public class DiagnosticsCheck {
     public static void main(String[] args){
         android.content.Context c=new android.content.Context();
-        String report=Diagnostics.report(c,"Edition","GPU","Vulkan","ASTC","disk full");
+        String report=Diagnostics.report(c,"Edition","GPU","Vulkan",Diagnostics.driver(true,"Own driver"),"ASTC","disk full");
         for(String part:new String[]{"org.example.game","1.2 (4294967303)","Edition","API 37","arm64-v8a","GPU","Vulkan","ASTC","disk full",
+                                     "\\nDevice: Example Phone 3\\n","\\nDriver: player's own: Own driver\\n",
                                      "Input devices: none"})
             assert report.contains(part):part;
         InputDevice.devices=new InputDevice[]{
@@ -80,18 +82,18 @@ public class DiagnosticsCheck {
             new InputDevice("touch_panel",InputDevice.SOURCE_TOUCHSCREEN,0,0,false),
             new InputDevice("vendor-helper",InputDevice.SOURCE_JOYSTICK|InputDevice.SOURCE_KEYBOARD,0x2717,0x1a,false),
             new InputDevice("Pad",InputDevice.SOURCE_GAMEPAD|InputDevice.SOURCE_JOYSTICK|InputDevice.SOURCE_DPAD,0x45e,0x2e0,false)};
-        report=Diagnostics.report(c,"","","","",null);
+        report=Diagnostics.report(c,"","","","","",null);
         assert !report.contains("Virtual"):report;
         assert report.contains("\\n  touch_panel (0000:0000): touchscreen"):report;
         assert report.contains("\\n  vendor-helper (2717:001a): joystick, keyboard"):report;
         assert report.contains("\\n  Pad (045e:02e0): gamepad, joystick, dpad"):report;
         InputDevice.broken=true;
-        assert Diagnostics.report(c,"","","","",null).contains("Input devices: unavailable");
+        assert Diagnostics.report(c,"","","","","",null).contains("Input devices: unavailable");
         InputDevice.broken=false;InputDevice.devices=new InputDevice[0];
         android.os.Build.VERSION.SDK_INT=26;
-        assert Diagnostics.report(c,"","","","",null).contains("1.2 (7)");
+        assert Diagnostics.report(c,"","","","","",null).contains("1.2 (7)");
         c.manager.missing=true;
-        report=Diagnostics.report(c,"","","","","");
+        report=Diagnostics.report(c,"","","","","","");
         assert report.contains("Version: ?")&&report.contains("Last error: none");
         assert !Diagnostics.copy(c,report);
         c.clipboard=new android.content.ClipboardManager();
